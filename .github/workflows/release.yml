@@ -12,7 +12,7 @@ on:
         default: 'latest'
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -57,3 +57,35 @@ jobs:
             DIST_TAG="latest"
           fi
           pnpm publish --provenance --access public --no-git-checks --tag "$DIST_TAG"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+
+          NOTES=$(node -e '
+            const fs = require("node:fs");
+            const version = process.argv[1];
+            if (!fs.existsSync("CHANGELOG.md")) process.exit(0);
+            const content = fs.readFileSync("CHANGELOG.md", "utf8");
+            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const regex = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|^\\[[^\\]]+\\]:|(?![\\s\\S]))`, "m");
+            const match = content.match(regex);
+            if (match && match[1].trim()) {
+              process.stdout.write(match[1].trim());
+            }
+          ' "$VERSION")
+
+          FLAGS=()
+          if [[ "$TAG" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+
+          if [ -n "$NOTES" ]; then
+            gh release create "$TAG" --title "$TAG" --notes "$NOTES" "${FLAGS[@]}"
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes "${FLAGS[@]}"
+          fi
