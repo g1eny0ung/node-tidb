@@ -9,6 +9,18 @@ import {
   type TiDBExtraOptions,
   type TiDBPoolOptions,
 } from './config.js'
+import {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+} from './transaction.js'
+import {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
+} from './stale-read.js'
 
 export * from 'mysql2/promise'
 export {
@@ -19,6 +31,18 @@ export {
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
   type TiDBPoolOptions,
+}
+export {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+}
+export {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
 }
 
 export function createConnection(
@@ -46,6 +70,11 @@ export type TiDBPromiseClient = Omit<
   createConnection: typeof createConnection
   createPool: typeof createPool
   createPoolCluster: typeof createPoolCluster
+  TIDB_RETRYABLE_ERROR_CODES: typeof TIDB_RETRYABLE_ERROR_CODES
+  isRetryableTiDBError: typeof isRetryableTiDBError
+  withTransaction: typeof withTransaction
+  formatStaleReadTimestamp: typeof formatStaleReadTimestamp
+  withStaleRead: typeof withStaleRead
 }
 
 const tidb: TiDBPromiseClient = {
@@ -57,6 +86,11 @@ const tidb: TiDBPromiseClient = {
   createConnection,
   createPool,
   createPoolCluster,
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  formatStaleReadTimestamp,
+  withStaleRead,
 }
 
 export default tidb

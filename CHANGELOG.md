@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for `tidb://` and `mysql://` connection URIs via `normalizeConfig`.
 - Automatic TLS 1.2 configuration for TiDB Cloud (`*.tidbcloud.com`) hosts.
 - GitHub Actions release workflow for automated npm publishing (OIDC Trusted Publishing) and GitHub Releases.
+- `withTransaction` helper supporting TiDB `optimistic` / `pessimistic` modes and exponential-backoff retries on retryable conflict/deadlock/schema-change errors.
+- `withStaleRead` helper and `formatStaleReadTimestamp` for TiDB `START TRANSACTION READ ONLY AS OF TIMESTAMP ...` stale reads.
 
 ### Changed
 
