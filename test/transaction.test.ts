@@ -1,0 +1,146 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Connection, Pool, PoolConnection } from 'mysql2/promise'
+import {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+} from '../src/index.js'
+
+function createMockConnection() {
+  return {
+    query: vi.fn().mockResolvedValue([[], []]),
+    commit: vi.fn().mockResolvedValue(undefined),
+    rollback: vi.fn().mockResolvedValue(undefined),
+  } as unknown as Connection & {
+    query: ReturnType<typeof vi.fn>
+    commit: ReturnType<typeof vi.fn>
+    rollback: ReturnType<typeof vi.fn>
+  }
+}
+
+describe('isRetryableTiDBError', () => {
+  it('recognizes retryable TiDB/MySQL error numbers', () => {
+    for (const errno of TIDB_RETRYABLE_ERROR_CODES) {
+      expect(isRetryableTiDBError({ errno })).toBe(true)
+    }
+  })
+
+  it('recognizes retryable error codes', () => {
+    expect(isRetryableTiDBError({ code: 'ER_LOCK_DEADLOCK' })).toBe(true)
+    expect(isRetryableTiDBError({ code: 'ER_LOCK_WAIT_TIMEOUT' })).toBe(true)
+  })
+
+  it('returns false for non-retryable or non-object errors', () => {
+    expect(isRetryableTiDBError({ errno: 1062, code: 'ER_DUP_ENTRY' })).toBe(
+      false,
+    )
+    expect(isRetryableTiDBError(new Error('generic'))).toBe(false)
+    expect(isRetryableTiDBError(null)).toBe(false)
+    expect(isRetryableTiDBError('string error')).toBe(false)
+  })
+})
+
+describe('withTransaction', () => {
+  it('runs BEGIN, callback, and COMMIT on a connection', async () => {
+    const conn = createMockConnection()
+
+    const result = await withTransaction(conn, async (tx) => {
+      await tx.query('SELECT 1')
+      return 'ok'
+    })
+
+    expect(result).toBe('ok')
+    expect(conn.query).toHaveBeenNthCalledWith(1, 'BEGIN')
+    expect(conn.query).toHaveBeenNthCalledWith(2, 'SELECT 1')
+    expect(conn.commit).toHaveBeenCalledTimes(1)
+    expect(conn.rollback).not.toHaveBeenCalled()
+  })
+
+  it('supports optimistic and pessimistic modes', async () => {
+    const conn = createMockConnection()
+
+    await withTransaction(conn, async () => {}, { mode: 'optimistic' })
+    expect(conn.query).toHaveBeenCalledWith('BEGIN OPTIMISTIC')
+
+    await withTransaction(conn, async () => {}, { mode: 'pessimistic' })
+    expect(conn.query).toHaveBeenCalledWith('BEGIN PESSIMISTIC')
+  })
+
+  it('retries on retryable TiDB errors and succeeds when a later attempt passes', async () => {
+    const conn = createMockConnection()
+    const onRetry = vi.fn()
+    let calls = 0
+
+    const result = await withTransaction(
+      conn,
+      async () => {
+        calls++
+        if (calls < 3) {
+          throw Object.assign(new Error('Write conflict'), { errno: 9007 })
+        }
+        return 'recovered'
+      },
+      { retries: 3, baseDelayMs: 0, onRetry },
+    )
+
+    expect(result).toBe('recovered')
+    expect(calls).toBe(3)
+    expect(conn.rollback).toHaveBeenCalledTimes(2)
+    expect(conn.commit).toHaveBeenCalledTimes(1)
+    expect(onRetry).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry non-retryable errors and rethrows after rollback', async () => {
+    const conn = createMockConnection()
+    const dupErr = Object.assign(new Error('Duplicate entry'), { errno: 1062 })
+
+    await expect(
+      withTransaction(
+        conn,
+        async () => {
+          throw dupErr
+        },
+        { retries: 3, baseDelayMs: 0 },
+      ),
+    ).rejects.toThrow('Duplicate entry')
+
+    expect(conn.rollback).toHaveBeenCalledTimes(1)
+    expect(conn.commit).not.toHaveBeenCalled()
+  })
+
+  it('rethrows after exhausting retries', async () => {
+    const conn = createMockConnection()
+    const conflictErr = Object.assign(new Error('Schema changed'), {
+      errno: 8028,
+    })
+
+    await expect(
+      withTransaction(
+        conn,
+        async () => {
+          throw conflictErr
+        },
+        { retries: 2, baseDelayMs: 0 },
+      ),
+    ).rejects.toThrow('Schema changed')
+
+    expect(conn.query).toHaveBeenCalledTimes(3)
+    expect(conn.rollback).toHaveBeenCalledTimes(3)
+  })
+
+  it('acquires and releases a connection when given a Pool', async () => {
+    const release = vi.fn()
+    const poolConn = Object.assign(createMockConnection(), {
+      release,
+    }) as unknown as PoolConnection
+    const pool = {
+      getConnection: vi.fn().mockResolvedValue(poolConn),
+    } as unknown as Pool
+
+    const value = await withTransaction(pool, async () => 42)
+
+    expect(value).toBe(42)
+    expect(pool.getConnection).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+})
