@@ -1,10 +1,9 @@
 # node-tidb
 
 [![Node.js CI](https://github.com/g1eny0ung/node-tidb/actions/workflows/ci.yml/badge.svg)](https://github.com/g1eny0ung/node-tidb/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/tidb.svg)](https://www.npmjs.com/package/tidb)
 
 A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/sidorares/node-mysql2).
-
-> Currently WIP
 
 ## Features
 
