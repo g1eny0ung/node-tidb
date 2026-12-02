@@ -26,6 +26,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    services:
+      tidb:
+        image: pingcap/tidb:latest
+        ports:
+          - 4000:4000
+
     strategy:
       matrix:
         node-version: [22.x, 24.x]
@@ -33,18 +39,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install TiUP
-        run: curl --proto '=https' --tlsv1.2 -sSf https://tiup-mirrors.pingcap.com/install.sh | sh
-
-      - name: Start TiDB
+      - name: Wait for TiDB
         run: |
-          /home/runner/.tiup/bin/tiup playground --without-monitor &
-          for i in $(seq 1 90); do
+          for i in $(seq 1 30); do
             if nc -z 127.0.0.1 4000; then
               echo "TiDB is ready on port 4000"
               exit 0
             fi
-            sleep 2
+            sleep 1
           done
           echo "Timed out waiting for TiDB"
           exit 1
