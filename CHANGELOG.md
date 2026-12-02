@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for `tidb://` and `mysql://` connection URIs via `normalizeConfig`.
 - Automatic TLS 1.2 configuration for TiDB Cloud (`*.tidbcloud.com`) hosts.
 - GitHub Actions release workflow for automated npm publishing (OIDC Trusted Publishing) and GitHub Releases.
+- TiDB Vector Search helpers (`formatVector`, `parseVector`, `parseVectorFloat32`, `vectorDistanceFunction`, `createVectorTypeCast`).
+- Non-transactional Batch DML helper (`batchDml` and `buildBatchDmlSql`) for TiDB `BATCH [ON <col>] LIMIT <n>` statements.
 
 ### Changed
 
