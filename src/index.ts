@@ -9,6 +9,23 @@ import {
   type TiDBExtraOptions,
   type TiDBPoolOptions,
 } from './config.js'
+import {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+} from './htap.js'
+import {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+} from './session.js'
+import {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
+} from './diagnostics.js'
 
 export * from 'mysql2/promise'
 export {
@@ -19,6 +36,23 @@ export {
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
   type TiDBPoolOptions,
+}
+export {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+}
+export {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+}
+export {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
 }
 
 export function createConnection(
@@ -46,6 +80,12 @@ export type TiDBPromiseClient = Omit<
   createConnection: typeof createConnection
   createPool: typeof createPool
   createPoolCluster: typeof createPoolCluster
+  withReadEngine: typeof withReadEngine
+  withReplicaRead: typeof withReplicaRead
+  setTiDBSessionVariables: typeof setTiDBSessionVariables
+  parseTiDBVersion: typeof parseTiDBVersion
+  getTiDBVersion: typeof getTiDBVersion
+  getClusterInfo: typeof getClusterInfo
 }
 
 const tidb: TiDBPromiseClient = {
@@ -57,6 +97,12 @@ const tidb: TiDBPromiseClient = {
   createConnection,
   createPool,
   createPoolCluster,
+  withReadEngine,
+  withReplicaRead,
+  setTiDBSessionVariables,
+  parseTiDBVersion,
+  getTiDBVersion,
+  getClusterInfo,
 }
 
 export default tidb
