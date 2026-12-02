@@ -30,7 +30,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24.x
-          registry-url: 'https://registry.npmjs.org'
           cache: 'pnpm'
 
       - name: Verify tag matches package.json version
@@ -49,8 +48,6 @@ jobs:
       - run: pnpm test
 
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             DIST_TAG="${{ inputs.tag }}"
