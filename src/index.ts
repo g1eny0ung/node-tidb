@@ -10,6 +10,35 @@ import {
   type TiDBPoolOptions,
 } from './config.js'
 import {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+} from './transaction.js'
+import {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
+} from './stale-read.js'
+import {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+} from './htap.js'
+import {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+} from './session.js'
+import {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
+} from './diagnostics.js'
+import {
   createVectorTypeCast,
   formatVector,
   parseVector,
@@ -35,6 +64,35 @@ export {
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
   type TiDBPoolOptions,
+}
+export {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+}
+export {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
+}
+export {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+}
+export {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+}
+export {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
 }
 export {
   createVectorTypeCast,
@@ -78,6 +136,17 @@ export type TiDBPromiseClient = Omit<
   createConnection: typeof createConnection
   createPool: typeof createPool
   createPoolCluster: typeof createPoolCluster
+  TIDB_RETRYABLE_ERROR_CODES: typeof TIDB_RETRYABLE_ERROR_CODES
+  isRetryableTiDBError: typeof isRetryableTiDBError
+  withTransaction: typeof withTransaction
+  formatStaleReadTimestamp: typeof formatStaleReadTimestamp
+  withStaleRead: typeof withStaleRead
+  withReadEngine: typeof withReadEngine
+  withReplicaRead: typeof withReplicaRead
+  setTiDBSessionVariables: typeof setTiDBSessionVariables
+  parseTiDBVersion: typeof parseTiDBVersion
+  getTiDBVersion: typeof getTiDBVersion
+  getClusterInfo: typeof getClusterInfo
   formatVector: typeof formatVector
   parseVector: typeof parseVector
   parseVectorFloat32: typeof parseVectorFloat32
@@ -96,6 +165,17 @@ const tidb: TiDBPromiseClient = {
   createConnection,
   createPool,
   createPoolCluster,
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  formatStaleReadTimestamp,
+  withStaleRead,
+  withReadEngine,
+  withReplicaRead,
+  setTiDBSessionVariables,
+  parseTiDBVersion,
+  getTiDBVersion,
+  getClusterInfo,
   formatVector,
   parseVector,
   parseVectorFloat32,

@@ -12,6 +12,10 @@ A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/s
 - Defaults to TiDB port `4000`
 - Supports `tidb://` and `mysql://` connection URIs
 - Automatically enables TLS 1.2 for TiDB Cloud (`*.tidbcloud.com`) hosts
+- Transactions with automatic retry on TiDB conflict/deadlock/schema-change errors (`withTransaction`)
+- Stale Read (`AS OF TIMESTAMP`) transactions (`withStaleRead`)
+- Scoped HTAP read-engine (`tikv` / `tiflash` / `tidb`) and replica-read routing (`withReadEngine`, `withReplicaRead`)
+- Typed TiDB session variables (`setTiDBSessionVariables`) and cluster diagnostics (`getTiDBVersion`, `getClusterInfo`)
 - TiDB Vector Search helpers (`formatVector`, `parseVector`, `createVectorTypeCast`, `vectorDistanceFunction`)
 - Non-transactional Batch DML (`batchDml`, `buildBatchDmlSql`) for large `DELETE` / `UPDATE` / `INSERT` workloads
 
@@ -65,6 +69,88 @@ conn.query('SELECT tidb_version()', (err, results) => {
   console.log(results)
   conn.end()
 })
+```
+
+### Transactions with Automatic Retry
+
+`withTransaction` supports TiDB `optimistic` / `pessimistic` modes and automatically retries retryable TiDB/MySQL errors (`1205`, `1213`, `8005`, `8022`, `8028`, `9007`) with exponential backoff. Works with both `Connection` and `Pool`.
+
+```ts
+import { createPool, withTransaction } from 'tidb'
+
+const pool = createPool({ host: '127.0.0.1', user: 'root', database: 'test' })
+
+await withTransaction(
+  pool,
+  async (tx) => {
+    await tx.query('UPDATE accounts SET balance = balance - 100 WHERE id = ?', [1])
+    await tx.query('UPDATE accounts SET balance = balance + 100 WHERE id = ?', [2])
+  },
+  { mode: 'optimistic', retries: 3 },
+)
+```
+
+### Stale Read
+
+`withStaleRead` runs a read-only transaction using TiDB's `AS OF TIMESTAMP` snapshot read:
+
+```ts
+import { withStaleRead } from 'tidb'
+
+// Relative staleness duration ('5s', '500ms', '2m', '1h', or seconds as number)
+const rows = await withStaleRead(pool, { staleness: '5s' }, async (tx) => {
+  const [result] = await tx.query('SELECT * FROM orders LIMIT 10')
+  return result
+})
+
+// Exact timestamp (Date or TiDB timestamp string)
+await withStaleRead(pool, { asOf: new Date('2026-12-01T00:00:00Z') }, async (tx) => {
+  return tx.query('SELECT COUNT(*) FROM orders')
+})
+```
+
+### HTAP Read Engine & Replica Read Routing
+
+Temporarily route queries to TiKV or TiFlash (`withReadEngine`) or configure Follower/Closest-Replica reads (`withReplicaRead`), automatically restoring the previous session setting afterward:
+
+```ts
+import { withReadEngine, withReplicaRead } from 'tidb'
+
+// Route analytical queries to TiFlash
+const stats = await withReadEngine(pool, ['tiflash', 'tidb'], async (tx) => {
+  const [rows] = await tx.query('SELECT region, SUM(amount) FROM orders GROUP BY region')
+  return rows
+})
+
+// Read from closest replicas
+const latest = await withReplicaRead(pool, 'closest-replicas', async (tx) => {
+  const [rows] = await tx.query('SELECT * FROM products LIMIT 20')
+  return rows
+})
+```
+
+### Typed TiDB Session Variables
+
+```ts
+import { setTiDBSessionVariables } from 'tidb'
+
+await setTiDBSessionVariables(conn, {
+  tidb_txn_mode: 'optimistic',
+  tidb_mem_quota_query: 1024 * 1024 * 1024,
+  max_execution_time: 10000,
+})
+```
+
+### Cluster & Version Diagnostics
+
+```ts
+import { getClusterInfo, getTiDBVersion } from 'tidb'
+
+const version = await getTiDBVersion(conn)
+console.log(version.releaseVersion, version.edition)
+
+const nodes = await getClusterInfo(conn)
+console.log(nodes)
 ```
 
 ### Vector Search
