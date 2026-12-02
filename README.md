@@ -12,6 +12,8 @@ A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/s
 - Defaults to TiDB port `4000`
 - Supports `tidb://` and `mysql://` connection URIs
 - Automatically enables TLS 1.2 for TiDB Cloud (`*.tidbcloud.com`) hosts
+- Scoped HTAP read-engine (`tikv` / `tiflash` / `tidb`) and replica-read routing (`withReadEngine`, `withReplicaRead`)
+- Typed TiDB session variables (`setTiDBSessionVariables`) and cluster diagnostics (`getTiDBVersion`, `getClusterInfo`)
 
 ## Installation
 
@@ -63,6 +65,50 @@ conn.query('SELECT tidb_version()', (err, results) => {
   console.log(results)
   conn.end()
 })
+```
+
+### HTAP Read Engine & Replica Read Routing
+
+Temporarily route queries to TiKV or TiFlash (`withReadEngine`) or configure Follower/Closest-Replica reads (`withReplicaRead`), automatically restoring the previous session setting afterward:
+
+```ts
+import { withReadEngine, withReplicaRead } from 'tidb'
+
+// Route analytical queries to TiFlash
+const stats = await withReadEngine(pool, ['tiflash', 'tidb'], async (tx) => {
+  const [rows] = await tx.query('SELECT region, SUM(amount) FROM orders GROUP BY region')
+  return rows
+})
+
+// Read from closest replicas
+const latest = await withReplicaRead(pool, 'closest-replicas', async (tx) => {
+  const [rows] = await tx.query('SELECT * FROM products LIMIT 20')
+  return rows
+})
+```
+
+### Typed TiDB Session Variables
+
+```ts
+import { setTiDBSessionVariables } from 'tidb'
+
+await setTiDBSessionVariables(conn, {
+  tidb_txn_mode: 'optimistic',
+  tidb_mem_quota_query: 1024 * 1024 * 1024,
+  max_execution_time: 10000,
+})
+```
+
+### Cluster & Version Diagnostics
+
+```ts
+import { getClusterInfo, getTiDBVersion } from 'tidb'
+
+const version = await getTiDBVersion(conn)
+console.log(version.releaseVersion, version.edition)
+
+const nodes = await getClusterInfo(conn)
+console.log(nodes)
 ```
 
 ## License
