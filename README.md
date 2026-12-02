@@ -14,6 +14,8 @@ A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/s
 - Automatically enables TLS 1.2 for TiDB Cloud (`*.tidbcloud.com`) hosts
 - Transactions with automatic retry on TiDB conflict/deadlock/schema-change errors (`withTransaction`)
 - Stale Read (`AS OF TIMESTAMP`) transactions (`withStaleRead`)
+- Scoped HTAP read-engine (`tikv` / `tiflash` / `tidb`) and replica-read routing (`withReadEngine`, `withReplicaRead`)
+- Typed TiDB session variables (`setTiDBSessionVariables`) and cluster diagnostics (`getTiDBVersion`, `getClusterInfo`)
 
 ## Installation
 
@@ -103,6 +105,50 @@ const rows = await withStaleRead(pool, { staleness: '5s' }, async (tx) => {
 await withStaleRead(pool, { asOf: new Date('2026-12-01T00:00:00Z') }, async (tx) => {
   return tx.query('SELECT COUNT(*) FROM orders')
 })
+```
+
+### HTAP Read Engine & Replica Read Routing
+
+Temporarily route queries to TiKV or TiFlash (`withReadEngine`) or configure Follower/Closest-Replica reads (`withReplicaRead`), automatically restoring the previous session setting afterward:
+
+```ts
+import { withReadEngine, withReplicaRead } from 'tidb'
+
+// Route analytical queries to TiFlash
+const stats = await withReadEngine(pool, ['tiflash', 'tidb'], async (tx) => {
+  const [rows] = await tx.query('SELECT region, SUM(amount) FROM orders GROUP BY region')
+  return rows
+})
+
+// Read from closest replicas
+const latest = await withReplicaRead(pool, 'closest-replicas', async (tx) => {
+  const [rows] = await tx.query('SELECT * FROM products LIMIT 20')
+  return rows
+})
+```
+
+### Typed TiDB Session Variables
+
+```ts
+import { setTiDBSessionVariables } from 'tidb'
+
+await setTiDBSessionVariables(conn, {
+  tidb_txn_mode: 'optimistic',
+  tidb_mem_quota_query: 1024 * 1024 * 1024,
+  max_execution_time: 10000,
+})
+```
+
+### Cluster & Version Diagnostics
+
+```ts
+import { getClusterInfo, getTiDBVersion } from 'tidb'
+
+const version = await getTiDBVersion(conn)
+console.log(version.releaseVersion, version.edition)
+
+const nodes = await getClusterInfo(conn)
+console.log(nodes)
 ```
 
 ## License

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions release workflow for automated npm publishing (OIDC Trusted Publishing) and GitHub Releases.
 - `withTransaction` helper supporting TiDB `optimistic` / `pessimistic` modes and exponential-backoff retries on retryable conflict/deadlock/schema-change errors.
 - `withStaleRead` helper and `formatStaleReadTimestamp` for TiDB `START TRANSACTION READ ONLY AS OF TIMESTAMP ...` stale reads.
+- `withReadEngine` and `withReplicaRead` helpers for scoped TiDB HTAP read-engine (`tikv`/`tiflash`/`tidb`) and replica-read routing.
+- `setTiDBSessionVariables` helper for typed TiDB session variable configuration.
+- `getTiDBVersion`, `parseTiDBVersion`, and `getClusterInfo` diagnostic helpers.
 
 ### Changed
 

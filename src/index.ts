@@ -21,6 +21,23 @@ import {
   withStaleRead,
   type StaleReadOptions,
 } from './stale-read.js'
+import {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+} from './htap.js'
+import {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+} from './session.js'
+import {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
+} from './diagnostics.js'
 
 export * from 'mysql2/promise'
 export {
@@ -43,6 +60,23 @@ export {
   formatStaleReadTimestamp,
   withStaleRead,
   type StaleReadOptions,
+}
+export {
+  withReadEngine,
+  withReplicaRead,
+  type ReadEngine,
+  type ReplicaReadMode,
+}
+export {
+  setTiDBSessionVariables,
+  type TiDBSessionVariables,
+}
+export {
+  getClusterInfo,
+  getTiDBVersion,
+  parseTiDBVersion,
+  type ClusterNodeInfo,
+  type TiDBVersionInfo,
 }
 
 export function createConnection(
@@ -75,6 +109,12 @@ export type TiDBPromiseClient = Omit<
   withTransaction: typeof withTransaction
   formatStaleReadTimestamp: typeof formatStaleReadTimestamp
   withStaleRead: typeof withStaleRead
+  withReadEngine: typeof withReadEngine
+  withReplicaRead: typeof withReplicaRead
+  setTiDBSessionVariables: typeof setTiDBSessionVariables
+  parseTiDBVersion: typeof parseTiDBVersion
+  getTiDBVersion: typeof getTiDBVersion
+  getClusterInfo: typeof getClusterInfo
 }
 
 const tidb: TiDBPromiseClient = {
@@ -91,6 +131,12 @@ const tidb: TiDBPromiseClient = {
   withTransaction,
   formatStaleReadTimestamp,
   withStaleRead,
+  withReadEngine,
+  withReplicaRead,
+  setTiDBSessionVariables,
+  parseTiDBVersion,
+  getTiDBVersion,
+  getClusterInfo,
 }
 
 export default tidb
