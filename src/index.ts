@@ -38,6 +38,22 @@ import {
   type ClusterNodeInfo,
   type TiDBVersionInfo,
 } from './diagnostics.js'
+import {
+  createVectorTypeCast,
+  formatVector,
+  parseVector,
+  parseVectorFloat32,
+  vectorDistanceFunction,
+  type VectorDistanceMetric,
+  type VectorInput,
+  type VectorTypeCastOptions,
+} from './vector.js'
+import {
+  batchDml,
+  buildBatchDmlSql,
+  type BatchDmlOptions,
+  type BatchDmlResult,
+} from './batch.js'
 
 export * from 'mysql2/promise'
 export {
@@ -78,6 +94,22 @@ export {
   type ClusterNodeInfo,
   type TiDBVersionInfo,
 }
+export {
+  createVectorTypeCast,
+  formatVector,
+  parseVector,
+  parseVectorFloat32,
+  vectorDistanceFunction,
+  type VectorDistanceMetric,
+  type VectorInput,
+  type VectorTypeCastOptions,
+}
+export {
+  batchDml,
+  buildBatchDmlSql,
+  type BatchDmlOptions,
+  type BatchDmlResult,
+}
 
 export function createConnection(
   config: string | TiDBConnectionOptions,
@@ -115,6 +147,13 @@ export type TiDBPromiseClient = Omit<
   parseTiDBVersion: typeof parseTiDBVersion
   getTiDBVersion: typeof getTiDBVersion
   getClusterInfo: typeof getClusterInfo
+  formatVector: typeof formatVector
+  parseVector: typeof parseVector
+  parseVectorFloat32: typeof parseVectorFloat32
+  vectorDistanceFunction: typeof vectorDistanceFunction
+  createVectorTypeCast: typeof createVectorTypeCast
+  buildBatchDmlSql: typeof buildBatchDmlSql
+  batchDml: typeof batchDml
 }
 
 const tidb: TiDBPromiseClient = {
@@ -137,6 +176,13 @@ const tidb: TiDBPromiseClient = {
   parseTiDBVersion,
   getTiDBVersion,
   getClusterInfo,
+  formatVector,
+  parseVector,
+  parseVectorFloat32,
+  vectorDistanceFunction,
+  createVectorTypeCast,
+  buildBatchDmlSql,
+  batchDml,
 }
 
 export default tidb

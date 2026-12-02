@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `withReadEngine` and `withReplicaRead` helpers for scoped TiDB HTAP read-engine (`tikv`/`tiflash`/`tidb`) and replica-read routing.
 - `setTiDBSessionVariables` helper for typed TiDB session variable configuration.
 - `getTiDBVersion`, `parseTiDBVersion`, and `getClusterInfo` diagnostic helpers.
+- TiDB Vector Search helpers (`formatVector`, `parseVector`, `parseVectorFloat32`, `vectorDistanceFunction`, `createVectorTypeCast`).
+- Non-transactional Batch DML helper (`batchDml` and `buildBatchDmlSql`) for TiDB `BATCH [ON <col>] LIMIT <n>` statements.
 
 ### Changed
 

@@ -16,6 +16,8 @@ A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/s
 - Stale Read (`AS OF TIMESTAMP`) transactions (`withStaleRead`)
 - Scoped HTAP read-engine (`tikv` / `tiflash` / `tidb`) and replica-read routing (`withReadEngine`, `withReplicaRead`)
 - Typed TiDB session variables (`setTiDBSessionVariables`) and cluster diagnostics (`getTiDBVersion`, `getClusterInfo`)
+- TiDB Vector Search helpers (`formatVector`, `parseVector`, `createVectorTypeCast`, `vectorDistanceFunction`)
+- Non-transactional Batch DML (`batchDml`, `buildBatchDmlSql`) for large `DELETE` / `UPDATE` / `INSERT` workloads
 
 ## Installation
 
@@ -149,6 +151,54 @@ console.log(version.releaseVersion, version.edition)
 
 const nodes = await getClusterInfo(conn)
 console.log(nodes)
+```
+
+### Vector Search
+
+Encode `number[]` / `Float32Array` values into TiDB `VECTOR` literals and automatically decode `VECTOR` columns with `createVectorTypeCast`:
+
+```ts
+import {
+  createConnection,
+  createVectorTypeCast,
+  formatVector,
+  vectorDistanceFunction,
+} from 'tidb'
+
+const conn = await createConnection({
+  host: '127.0.0.1',
+  user: 'root',
+  database: 'test',
+  typeCast: createVectorTypeCast({ format: 'array', columns: ['embedding'] }),
+})
+
+await conn.query('INSERT INTO docs (id, embedding) VALUES (?, ?)', [
+  1,
+  formatVector([0.1, 0.2, 0.3]),
+])
+
+const dist = vectorDistanceFunction('cosine')
+const [rows] = await conn.query(
+  `SELECT id, embedding, ${dist}(embedding, ?) AS score FROM docs ORDER BY score ASC LIMIT 5`,
+  [formatVector([0.1, 0.2, 0.25])],
+)
+```
+
+### Non-Transactional Batch DML
+
+Use `batchDml` to run TiDB `BATCH [ON <col>] LIMIT <n>` statements without hitting single-transaction size limits:
+
+```ts
+import { batchDml } from 'tidb'
+
+const result = await batchDml(
+  conn,
+  'DELETE FROM audit_logs WHERE created_at < ?',
+  ['2026-01-01'],
+  { on: 'id', limit: 1000 },
+)
+
+console.log(result.numberOfJobs, result.jobStatus)
 ```
 
 ## License
