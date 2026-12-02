@@ -1,47 +1,67 @@
-# This workflow will do a clean installation of node dependencies, cache/restore them, build the source code and run tests across different versions of node
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-nodejs-with-github-actions
-
 name: Node.js CI
 
 on:
   push:
     branches: [master]
     paths:
+      - '.github/workflows/ci.yml'
       - 'src/**'
       - 'test/**'
-      - pnpm-lock.yaml
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tsdown.config.ts'
+      - 'tsconfig.json'
   pull_request:
     branches: [master]
     paths:
+      - '.github/workflows/ci.yml'
       - 'src/**'
       - 'test/**'
-      - pnpm-lock.yaml
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tsdown.config.ts'
+      - 'tsconfig.json'
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
+    services:
+      tidb:
+        image: pingcap/tidb:latest
+        ports:
+          - 4000:4000
+
     strategy:
       matrix:
-        node-version: [18.x]
-        # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
+        node-version: [22.x, 24.x]
 
     steps:
-      - name: Install TiUP
-        run: curl --proto '=https' --tlsv1.2 -sSf https://tiup-mirrors.pingcap.com/install.sh | sh
-      - name: Start TiDB
+      - uses: actions/checkout@v7
+
+      - name: Wait for TiDB
         run: |
-          /home/runner/.tiup/bin/tiup playground --without-monitor &
-          sleep 60
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v3
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 4000; then
+              echo "TiDB is ready on port 4000"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Timed out waiting for TiDB"
+          exit 1
+
+      - uses: pnpm/action-setup@v6
         with:
-          version: 8
+          version: 12
+
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
-      - run: pnpm i
-      - run: pnpm prepublishOnly
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run build
       - run: pnpm test

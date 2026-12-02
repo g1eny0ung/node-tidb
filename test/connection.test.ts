@@ -1,32 +1,34 @@
-import tidb from '..'
-import { describe, beforeAll, afterAll, it, expect } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createConnection, type Connection, type RowDataPacket } from '../src/index.js'
 
-describe('test connection', () => {
-  let connection: tidb.Connection
+const runIntegration = Boolean(
+  process.env.CI || process.env.TIDB_TEST_HOST || process.env.RUN_INTEGRATION_TESTS,
+)
 
-  beforeAll(() => {
-    connection = tidb.createConnection({
-      host: '127.0.0.1',
-      port: 4000,
-      user: 'root',
+describe.skipIf(!runIntegration)('TiDB connection integration', () => {
+  let connection: Connection
+
+  beforeAll(async () => {
+    connection = await createConnection({
+      host: process.env.TIDB_TEST_HOST ?? '127.0.0.1',
+      port: process.env.TIDB_TEST_PORT
+        ? Number(process.env.TIDB_TEST_PORT)
+        : undefined,
+      user: process.env.TIDB_TEST_USER ?? 'root',
+      password: process.env.TIDB_TEST_PASSWORD,
     })
-
-    connection.connect()
   })
 
-  afterAll(() => {
-    connection.end()
+  afterAll(async () => {
+    await connection?.end()
   })
 
-  it('should connect to TiDB successfully', () =>
-    new Promise((done) => {
-      connection.query('select tidb_version();', (err, results) => {
-        if (err) {
-          throw err
-        }
+  it('should connect to TiDB and query tidb_version()', async () => {
+    const [rows] = await connection.query<RowDataPacket[]>(
+      'SELECT tidb_version() AS version;',
+    )
 
-        expect(results).not.toBeNull()
-        done(results)
-      })
-    }))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(typeof rows[0]?.version).toBe('string')
+  })
 })
