@@ -12,6 +12,8 @@ A TiDB driver for Node.js (22+), built on top of [`mysql2`](https://github.com/s
 - Defaults to TiDB port `4000`
 - Supports `tidb://` and `mysql://` connection URIs
 - Automatically enables TLS 1.2 for TiDB Cloud (`*.tidbcloud.com`) hosts
+- Transactions with automatic retry on TiDB conflict/deadlock/schema-change errors (`withTransaction`)
+- Stale Read (`AS OF TIMESTAMP`) transactions (`withStaleRead`)
 - Scoped HTAP read-engine (`tikv` / `tiflash` / `tidb`) and replica-read routing (`withReadEngine`, `withReplicaRead`)
 - Typed TiDB session variables (`setTiDBSessionVariables`) and cluster diagnostics (`getTiDBVersion`, `getClusterInfo`)
 
@@ -64,6 +66,44 @@ conn.query('SELECT tidb_version()', (err, results) => {
   if (err) throw err
   console.log(results)
   conn.end()
+})
+```
+
+### Transactions with Automatic Retry
+
+`withTransaction` supports TiDB `optimistic` / `pessimistic` modes and automatically retries retryable TiDB/MySQL errors (`1205`, `1213`, `8005`, `8022`, `8028`, `9007`) with exponential backoff. Works with both `Connection` and `Pool`.
+
+```ts
+import { createPool, withTransaction } from 'tidb'
+
+const pool = createPool({ host: '127.0.0.1', user: 'root', database: 'test' })
+
+await withTransaction(
+  pool,
+  async (tx) => {
+    await tx.query('UPDATE accounts SET balance = balance - 100 WHERE id = ?', [1])
+    await tx.query('UPDATE accounts SET balance = balance + 100 WHERE id = ?', [2])
+  },
+  { mode: 'optimistic', retries: 3 },
+)
+```
+
+### Stale Read
+
+`withStaleRead` runs a read-only transaction using TiDB's `AS OF TIMESTAMP` snapshot read:
+
+```ts
+import { withStaleRead } from 'tidb'
+
+// Relative staleness duration ('5s', '500ms', '2m', '1h', or seconds as number)
+const rows = await withStaleRead(pool, { staleness: '5s' }, async (tx) => {
+  const [result] = await tx.query('SELECT * FROM orders LIMIT 10')
+  return result
+})
+
+// Exact timestamp (Date or TiDB timestamp string)
+await withStaleRead(pool, { asOf: new Date('2026-12-01T00:00:00Z') }, async (tx) => {
+  return tx.query('SELECT COUNT(*) FROM orders')
 })
 ```
 

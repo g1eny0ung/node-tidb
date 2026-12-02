@@ -10,6 +10,18 @@ import {
   type TiDBPoolOptions,
 } from './config.js'
 import {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+} from './transaction.js'
+import {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
+} from './stale-read.js'
+import {
   withReadEngine,
   withReplicaRead,
   type ReadEngine,
@@ -36,6 +48,18 @@ export {
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
   type TiDBPoolOptions,
+}
+export {
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  type TiDBTransactionMode,
+  type TransactionOptions,
+}
+export {
+  formatStaleReadTimestamp,
+  withStaleRead,
+  type StaleReadOptions,
 }
 export {
   withReadEngine,
@@ -80,6 +104,11 @@ export type TiDBPromiseClient = Omit<
   createConnection: typeof createConnection
   createPool: typeof createPool
   createPoolCluster: typeof createPoolCluster
+  TIDB_RETRYABLE_ERROR_CODES: typeof TIDB_RETRYABLE_ERROR_CODES
+  isRetryableTiDBError: typeof isRetryableTiDBError
+  withTransaction: typeof withTransaction
+  formatStaleReadTimestamp: typeof formatStaleReadTimestamp
+  withStaleRead: typeof withStaleRead
   withReadEngine: typeof withReadEngine
   withReplicaRead: typeof withReplicaRead
   setTiDBSessionVariables: typeof setTiDBSessionVariables
@@ -97,6 +126,11 @@ const tidb: TiDBPromiseClient = {
   createConnection,
   createPool,
   createPoolCluster,
+  TIDB_RETRYABLE_ERROR_CODES,
+  isRetryableTiDBError,
+  withTransaction,
+  formatStaleReadTimestamp,
+  withStaleRead,
   withReadEngine,
   withReplicaRead,
   setTiDBSessionVariables,
