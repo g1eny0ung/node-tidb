@@ -51,6 +51,9 @@ import {
 import {
   batchDml,
   buildBatchDmlSql,
+  type BatchDmlDryRunOptions,
+  type BatchDmlDryRunResult,
+  type BatchDmlExecuteOptions,
   type BatchDmlOptions,
   type BatchDmlResult,
 } from './batch.js'
@@ -107,6 +110,9 @@ export {
 export {
   batchDml,
   buildBatchDmlSql,
+  type BatchDmlDryRunOptions,
+  type BatchDmlDryRunResult,
+  type BatchDmlExecuteOptions,
   type BatchDmlOptions,
   type BatchDmlResult,
 }

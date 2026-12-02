@@ -36,6 +36,32 @@ function isPool(target: Connection | Pool): target is Pool {
   )
 }
 
+function extractSingleColumnValue(row: unknown, column: string): unknown {
+  if (row == null) {
+    return undefined
+  }
+  if (Array.isArray(row)) {
+    return row[0]
+  }
+  if (typeof row === 'object') {
+    const record = row as Record<string, unknown>
+    if (column in record) {
+      return record[column]
+    }
+    for (const value of Object.values(record)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        column in (value as Record<string, unknown>)
+      ) {
+        return (value as Record<string, unknown>)[column]
+      }
+    }
+  }
+  return undefined
+}
+
 async function withSessionVariable<T>(
   connOrPool: Connection | Pool,
   variable: 'tidb_isolation_read_engines' | 'tidb_replica_read',
@@ -46,25 +72,63 @@ async function withSessionVariable<T>(
     ? await connOrPool.getConnection()
     : null
   const conn: Connection = poolConn ?? (connOrPool as Connection)
+  let shouldDestroyPoolConn = false
 
   try {
-    const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT @@SESSION.${variable} AS prev`,
-    )
-    const previousValue = rows[0]?.prev as string | undefined
+    const [rows] = await conn.query<RowDataPacket[]>({
+      sql: `SELECT @@SESSION.${variable} AS prev`,
+      rowsAsArray: false,
+      nestTables: false,
+    })
+    const previousValue = extractSingleColumnValue(rows[0], 'prev') as
+      | string
+      | undefined
+
+    if (previousValue === undefined || previousValue === null) {
+      throw new Error(
+        `Failed to read previous value of session variable "${variable}"`,
+      )
+    }
 
     await conn.query(`SET SESSION ${variable} = ?`, [value])
+
+    let fnResult!: T
+    let fnError: unknown
+    let fnThrew = false
+
     try {
-      return await fn(conn)
-    } finally {
-      if (previousValue !== undefined) {
-        await conn
-          .query(`SET SESSION ${variable} = ?`, [previousValue])
-          .catch(() => {})
+      fnResult = await fn(conn)
+    } catch (error) {
+      fnThrew = true
+      fnError = error
+    }
+
+    let restoreError: unknown
+    let restoreFailed = false
+
+    try {
+      await conn.query(`SET SESSION ${variable} = ?`, [previousValue])
+    } catch (error) {
+      restoreFailed = true
+      restoreError = error
+      shouldDestroyPoolConn = true
+    }
+
+    if (fnThrew) {
+      throw fnError
+    }
+    if (restoreFailed) {
+      throw restoreError
+    }
+    return fnResult
+  } finally {
+    if (poolConn) {
+      if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
+        poolConn.destroy()
+      } else {
+        poolConn.release()
       }
     }
-  } finally {
-    poolConn?.release()
   }
 }
 

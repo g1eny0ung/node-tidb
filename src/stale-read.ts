@@ -32,10 +32,15 @@ export function formatStaleReadTimestamp(options: StaleReadOptions): string {
         )
       }
       if (Number.isInteger(options.staleness)) {
-        return `NOW() - INTERVAL ${options.staleness} SECOND`
+        return `NOW(6) - INTERVAL ${options.staleness} SECOND`
       }
       const microseconds = Math.round(options.staleness * 1_000_000)
-      return `NOW() - INTERVAL ${microseconds} MICROSECOND`
+      if (microseconds <= 0) {
+        throw new RangeError(
+          `Stale read staleness must be at least 1 microsecond, received: ${options.staleness}`,
+        )
+      }
+      return `NOW(6) - INTERVAL ${microseconds} MICROSECOND`
     }
 
     const match = options.staleness.trim().match(DURATION_PATTERN)
@@ -54,18 +59,18 @@ export function formatStaleReadTimestamp(options: StaleReadOptions): string {
 
     const rawUnit = match[2]!.toLowerCase()
     if (rawUnit === 'ms') {
-      return `NOW() - INTERVAL ${amount * 1000} MICROSECOND`
+      return `NOW(6) - INTERVAL ${amount * 1000} MICROSECOND`
     }
     if (rawUnit.startsWith('s')) {
-      return `NOW() - INTERVAL ${amount} SECOND`
+      return `NOW(6) - INTERVAL ${amount} SECOND`
     }
     if (rawUnit.startsWith('m')) {
-      return `NOW() - INTERVAL ${amount} MINUTE`
+      return `NOW(6) - INTERVAL ${amount} MINUTE`
     }
     if (rawUnit.startsWith('h')) {
-      return `NOW() - INTERVAL ${amount} HOUR`
+      return `NOW(6) - INTERVAL ${amount} HOUR`
     }
-    return `NOW() - INTERVAL ${amount} DAY`
+    return `NOW(6) - INTERVAL ${amount} DAY`
   }
 
   if (options.asOf instanceof Date) {
@@ -107,6 +112,7 @@ export async function withStaleRead<T>(
     ? await connOrPool.getConnection()
     : null
   const conn: Connection = poolConn ?? (connOrPool as Connection)
+  let shouldDestroyPoolConn = false
 
   try {
     await conn.query(
@@ -117,10 +123,20 @@ export async function withStaleRead<T>(
       await conn.commit()
       return result
     } catch (error) {
-      await conn.rollback().catch(() => {})
+      try {
+        await conn.rollback()
+      } catch {
+        shouldDestroyPoolConn = true
+      }
       throw error
     }
   } finally {
-    poolConn?.release()
+    if (poolConn) {
+      if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
+        poolConn.destroy()
+      } else {
+        poolConn.release()
+      }
+    }
   }
 }

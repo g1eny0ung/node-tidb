@@ -65,7 +65,13 @@ describe('normalizeConfig', () => {
     expect(normalized.ssl).toEqual(DEFAULT_TIDB_CLOUD_SSL)
   })
 
-  it('auto-enables TLS 1.2 for TiDB Cloud hosts unless overridden', () => {
+  it('auto-enables TLS 1.2 with hostname verification for TiDB Cloud hosts unless overridden', () => {
+    expect(DEFAULT_TIDB_CLOUD_SSL).toEqual({
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+      verifyIdentity: true,
+    })
+
     const cloudHost = 'gateway01.us-west-2.prod.aws.tidbcloud.com'
 
     expect(normalizeConfig({ host: cloudHost, user: 'root' })).toEqual({

@@ -29,10 +29,11 @@ describe('withReadEngine', () => {
     )
 
     expect(result).toBe(123)
-    expect(conn.query).toHaveBeenNthCalledWith(
-      1,
-      'SELECT @@SESSION.tidb_isolation_read_engines AS prev',
-    )
+    expect(conn.query).toHaveBeenNthCalledWith(1, {
+      sql: 'SELECT @@SESSION.tidb_isolation_read_engines AS prev',
+      rowsAsArray: false,
+      nestTables: false,
+    })
     expect(conn.query).toHaveBeenNthCalledWith(
       2,
       'SET SESSION tidb_isolation_read_engines = ?',
@@ -59,6 +60,99 @@ describe('withReadEngine', () => {
       'SET SESSION tidb_isolation_read_engines = ?',
       ['tikv,tidb'],
     )
+  })
+
+  it('restores the previous value when query returns array or nested rows', async () => {
+    const arrayConn = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce([[['tikv,tidb']], []])
+        .mockResolvedValue([[], []]),
+    } as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    await withReadEngine(arrayConn, 'tiflash', async () => 'ok')
+
+    expect(arrayConn.query).toHaveBeenLastCalledWith(
+      'SET SESSION tidb_isolation_read_engines = ?',
+      ['tikv,tidb'],
+    )
+
+    const nestedConn = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce([[{ '': { prev: 'tikv' } }], []])
+        .mockResolvedValue([[], []]),
+    } as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    await withReadEngine(nestedConn, 'tiflash', async () => 'ok')
+
+    expect(nestedConn.query).toHaveBeenLastCalledWith(
+      'SET SESSION tidb_isolation_read_engines = ?',
+      ['tikv'],
+    )
+  })
+
+  it('throws before modifying session state if previous value cannot be read', async () => {
+    const conn = {
+      query: vi.fn().mockResolvedValueOnce([[], []]),
+    } as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    await expect(
+      withReadEngine(conn, 'tiflash', async () => 'ok'),
+    ).rejects.toThrow('Failed to read previous value')
+
+    expect(conn.query).toHaveBeenCalledTimes(1)
+  })
+
+  it('destroys pooled connection and throws when restoring session variable fails', async () => {
+    const release = vi.fn()
+    const destroy = vi.fn()
+    const restoreErr = new Error('restore failed')
+    const poolConn = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce([[{ prev: 'tikv,tiflash,tidb' }], []])
+        .mockResolvedValueOnce([[], []])
+        .mockRejectedValueOnce(restoreErr),
+      release,
+      destroy,
+    } as unknown as PoolConnection
+    const pool = {
+      getConnection: vi.fn().mockResolvedValue(poolConn),
+    } as unknown as Pool
+
+    await expect(
+      withReadEngine(pool, 'tiflash', async () => 'ok'),
+    ).rejects.toThrow('restore failed')
+
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+  })
+
+  it('destroys pooled connection and preserves callback error when both callback and restore fail', async () => {
+    const release = vi.fn()
+    const destroy = vi.fn()
+    const poolConn = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce([[{ prev: 'leader' }], []])
+        .mockResolvedValueOnce([[], []])
+        .mockRejectedValueOnce(new Error('restore failed')),
+      release,
+      destroy,
+    } as unknown as PoolConnection
+    const pool = {
+      getConnection: vi.fn().mockResolvedValue(poolConn),
+    } as unknown as Pool
+
+    await expect(
+      withReplicaRead(pool, 'closest-replicas', async () => {
+        throw new Error('query boom')
+      }),
+    ).rejects.toThrow('query boom')
+
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
   })
 
   it('validates read engines', async () => {

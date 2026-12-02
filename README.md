@@ -168,7 +168,7 @@ const conn = await createConnection({
   host: '127.0.0.1',
   user: 'root',
   database: 'test',
-  typeCast: createVectorTypeCast({ format: 'array', columns: ['embedding'] }),
+  typeCast: createVectorTypeCast(),
 })
 
 await conn.query('INSERT INTO docs (id, embedding) VALUES (?, ?)', [

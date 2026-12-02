@@ -36,6 +36,8 @@ describe('parseVector & parseVectorFloat32', () => {
   it('throws SyntaxError on invalid vector strings', () => {
     expect(() => parseVector('not-a-vector')).toThrow(SyntaxError)
     expect(() => parseVector('[1, nope]')).toThrow(SyntaxError)
+    expect(() => parseVector('[1, ]')).toThrow(SyntaxError)
+    expect(() => parseVector('[, 2]')).toThrow(SyntaxError)
   })
 })
 
@@ -80,7 +82,81 @@ describe('createVectorTypeCast', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 
-  it('supports Float32Array output format', () => {
+  it('auto-detects TiDB 8.5+ VECTOR columns sent as LONG_BLOB text and falls back safely', () => {
+    const cast = createVectorTypeCast() as unknown as (
+      field: { type: string; name: string; string: () => string | null },
+      next: () => unknown,
+    ) => unknown
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'embedding', string: () => '[0.1, 0.2, 0.3]' },
+        () => '[0.1, 0.2, 0.3]',
+      ),
+    ).toEqual([0.1, 0.2, 0.3])
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'empty_vec', string: () => '[]' },
+        () => '[]',
+      ),
+    ).toEqual([])
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'notes', string: () => 'plain text' },
+        () => 'plain text',
+      ),
+    ).toBe('plain text')
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'bad_vec', string: () => '[1, nope]' },
+        () => '[1, nope]',
+      ),
+    ).toBe('[1, nope]')
+
+    const bin = Buffer.from([1, 2, 3])
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'raw_blob', string: () => '' },
+        () => bin,
+      ),
+    ).toBe(bin)
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'nullable_vec', string: () => null },
+        () => null,
+      ),
+    ).toBeNull()
+  })
+
+  it('allows disabling TiDB LONG_BLOB auto-detection via autoDetect: false', () => {
+    const cast = createVectorTypeCast({
+      autoDetect: false,
+      columns: ['explicit_vec'],
+    }) as unknown as (
+      field: { type: string; name: string; string: () => string | null },
+      next: () => unknown,
+    ) => unknown
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'embedding', string: () => '[1,2,3]' },
+        () => '[1,2,3]',
+      ),
+    ).toBe('[1,2,3]')
+
+    expect(
+      cast(
+        { type: 'LONG_BLOB', name: 'explicit_vec', string: () => '[1,2,3]' },
+        () => '[1,2,3]',
+      ),
+    ).toEqual([1, 2, 3])
+  })
+
+  it('supports Float32Array output format for VECTOR and auto-detected LONG_BLOB', () => {
     const cast = createVectorTypeCast({ format: 'float32' }) as unknown as (
       field: { type: string; name: string; string: () => string | null },
       next: () => unknown,
@@ -92,5 +168,12 @@ describe('createVectorTypeCast', () => {
     )
     expect(value).toBeInstanceOf(Float32Array)
     expect(Array.from(value as Float32Array)).toEqual([0.5, 2])
+
+    const autoValue = cast(
+      { type: 'LONG_BLOB', name: 'embedding', string: () => '[0.25, 1.5]' },
+      () => '[0.25, 1.5]',
+    )
+    expect(autoValue).toBeInstanceOf(Float32Array)
+    expect(Array.from(autoValue as Float32Array)).toEqual([0.25, 1.5])
   })
 })
