@@ -19,8 +19,26 @@ jobs:
   publish:
     runs-on: ubuntu-latest
 
+    services:
+      tidb:
+        image: pingcap/tidb:latest
+        ports:
+          - 4000:4000
+
     steps:
       - uses: actions/checkout@v7
+
+      - name: Wait for TiDB
+        run: |
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 4000; then
+              echo "TiDB is ready on port 4000"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Timed out waiting for TiDB"
+          exit 1
 
       - uses: pnpm/action-setup@v6
         with:
