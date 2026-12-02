@@ -15,9 +15,17 @@ export interface VectorTypeCastOptions {
    */
   format?: 'array' | 'float32'
   /**
-   * Optional explicit column names to decode as vectors in addition to native `VECTOR` wire types.
+   * Optional explicit column names to decode as vectors in addition to native/auto-detected `VECTOR` columns.
    */
   columns?: readonly string[]
+  /**
+   * Automatically detect TiDB 8.5+ `VECTOR` columns on the wire.
+   * TiDB serializes `VECTOR` columns as non-binary `LONG_BLOB` strings (while regular `TEXT`/`BLOB`
+   * columns are serialized as `BLOB`). When enabled, non-binary `LONG_BLOB` values matching vector
+   * syntax (`"[0.1,0.2,...]"`) are decoded, and any non-vector values are safely returned unchanged.
+   * @default true
+   */
+  autoDetect?: boolean
 }
 
 const DISTANCE_FUNCTIONS: Record<VectorDistanceMetric, string> = {
@@ -44,6 +52,34 @@ export function formatVector(vector: VectorInput): string {
   return `[${parts.join(',')}]`
 }
 
+function tryParseVectorText(rawText: string): number[] | null {
+  const text = rawText.trim()
+  if (!text.startsWith('[') || !text.endsWith(']')) {
+    return null
+  }
+
+  const inner = text.slice(1, -1).trim()
+  if (inner.length === 0) {
+    return []
+  }
+
+  const parts = inner.split(',')
+  const values: number[] = new Array(parts.length)
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!.trim()
+    if (part.length === 0) {
+      return null
+    }
+    const num = Number(part)
+    if (!Number.isFinite(num)) {
+      return null
+    }
+    values[i] = num
+  }
+
+  return values
+}
+
 /**
  * Parses a TiDB `VECTOR` string/Buffer value (e.g. `"[0.1,0.2,0.3]"`) into a `number[]`.
  */
@@ -63,7 +99,8 @@ export function parseVector(raw: string | Buffer | null): number[] | null {
   }
 
   const values = inner.split(',').map((part) => {
-    const num = Number(part.trim())
+    const trimmed = part.trim()
+    const num = trimmed.length === 0 ? Number.NaN : Number(trimmed)
     if (!Number.isFinite(num)) {
       throw new SyntaxError(`Invalid numeric element "${part}" in TiDB vector`)
     }
@@ -103,20 +140,33 @@ export function createVectorTypeCast(
 ): TypeCast {
   const format = options.format ?? 'array'
   const columnSet = options.columns ? new Set(options.columns) : null
+  const autoDetect = options.autoDetect ?? true
 
   return (field, next) => {
-    const isVectorType = String(field.type) === 'VECTOR'
+    const fieldType = String(field.type)
+    const isVectorType = fieldType === 'VECTOR'
     const isListedColumn = columnSet ? columnSet.has(field.name) : false
 
-    if (!isVectorType && !isListedColumn) {
-      return next()
+    if (isVectorType || isListedColumn) {
+      const raw = field.string()
+      if (raw === null) {
+        return null
+      }
+      return format === 'float32' ? parseVectorFloat32(raw) : parseVector(raw)
     }
 
-    const raw = field.string()
-    if (raw === null) {
-      return null
+    if (autoDetect && fieldType === 'LONG_BLOB') {
+      const value = next()
+      if (typeof value !== 'string') {
+        return value
+      }
+      const parsed = tryParseVectorText(value)
+      if (parsed === null) {
+        return value
+      }
+      return format === 'float32' ? Float32Array.from(parsed) : parsed
     }
 
-    return format === 'float32' ? parseVectorFloat32(raw) : parseVector(raw)
+    return next()
   }
 }

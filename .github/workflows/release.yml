@@ -21,7 +21,7 @@ jobs:
 
     services:
       tidb:
-        image: pingcap/tidb:latest
+        image: pingcap/tidb:v8.5.8
         ports:
           - 4000:4000
 
@@ -66,13 +66,19 @@ jobs:
       - run: pnpm test
 
       - name: Publish to npm
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            DIST_TAG="${{ inputs.tag }}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            DIST_TAG="${INPUT_TAG:-latest}"
           elif [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             DIST_TAG="next"
           else
             DIST_TAG="latest"
+          fi
+          if [[ ! "$DIST_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "Invalid npm dist-tag: $DIST_TAG"
+            exit 1
           fi
           pnpm publish --provenance --access public --no-git-checks --tag "$DIST_TAG"
 

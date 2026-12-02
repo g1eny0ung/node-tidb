@@ -143,4 +143,32 @@ describe('withTransaction', () => {
     expect(pool.getConnection).toHaveBeenCalledTimes(1)
     expect(release).toHaveBeenCalledTimes(1)
   })
+
+  it('destroys pooled connection and stops retrying when rollback fails', async () => {
+    const release = vi.fn()
+    const destroy = vi.fn()
+    const baseConn = createMockConnection()
+    baseConn.rollback.mockRejectedValueOnce(new Error('rollback failed'))
+    const poolConn = Object.assign(baseConn, {
+      release,
+      destroy,
+    }) as unknown as PoolConnection
+    const pool = {
+      getConnection: vi.fn().mockResolvedValue(poolConn),
+    } as unknown as Pool
+
+    await expect(
+      withTransaction(
+        pool,
+        async () => {
+          throw Object.assign(new Error('Write conflict'), { errno: 9007 })
+        },
+        { retries: 3, baseDelayMs: 0 },
+      ),
+    ).rejects.toThrow('Write conflict')
+
+    expect(baseConn.query).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+  })
 })

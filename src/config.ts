@@ -5,11 +5,12 @@ export const DEFAULT_TIDB_PORT = 4000
 export const DEFAULT_TIDB_CLOUD_SSL: Readonly<SslOptions> = Object.freeze({
   minVersion: 'TLSv1.2',
   rejectUnauthorized: true,
+  verifyIdentity: true,
 })
 
 export interface TiDBExtraOptions {
   /**
-   * Explicitly enable or disable TiDB Cloud TLS defaults (`minVersion: 'TLSv1.2'`, `rejectUnauthorized: true`).
+   * Explicitly enable or disable TiDB Cloud TLS defaults (`minVersion: 'TLSv1.2'`, `rejectUnauthorized: true`, `verifyIdentity: true`).
    * When omitted, TLS is automatically enabled for `*.tidbcloud.com` hosts unless `ssl` is already provided.
    */
   tidbCloud?: boolean

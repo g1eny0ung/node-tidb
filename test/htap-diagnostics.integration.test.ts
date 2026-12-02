@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   createConnection,
+  createPool,
   getClusterInfo,
   getTiDBVersion,
   setTiDBSessionVariables,
@@ -69,5 +70,44 @@ describe.skipIf(!runIntegration)(
     )
     expect(rows[0]?.mode).toBe('pessimistic')
     expect(Number(rows[0]?.timeout)).toBe(10000)
+  })
+
+  it('restores pooled HTAP settings and reads diagnostics when rowsAsArray is true', async () => {
+    const pool = createPool({
+      host: process.env.TIDB_TEST_HOST ?? '127.0.0.1',
+      port: process.env.TIDB_TEST_PORT
+        ? Number(process.env.TIDB_TEST_PORT)
+        : undefined,
+      user: process.env.TIDB_TEST_USER ?? 'root',
+      password: process.env.TIDB_TEST_PASSWORD,
+      connectionLimit: 1,
+      rowsAsArray: true,
+    })
+
+    try {
+      const version = await getTiDBVersion(pool)
+      expect(version.releaseVersion).toBeTruthy()
+
+      const [beforeRows] = await pool.query<RowDataPacket[]>(
+        'SELECT @@SESSION.tidb_replica_read',
+      )
+      const originalMode = (beforeRows[0] as unknown as unknown[])?.[0]
+
+      await withReplicaRead(pool, 'closest-replicas', async (tx) => {
+        const [insideRows] = await tx.query<RowDataPacket[]>(
+          'SELECT @@SESSION.tidb_replica_read',
+        )
+        expect((insideRows[0] as unknown as unknown[])?.[0]).toBe(
+          'closest-replicas',
+        )
+      })
+
+      const [afterRows] = await pool.query<RowDataPacket[]>(
+        'SELECT @@SESSION.tidb_replica_read',
+      )
+      expect((afterRows[0] as unknown as unknown[])?.[0]).toBe(originalMode)
+    } finally {
+      await pool.end()
+    }
   })
 })

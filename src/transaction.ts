@@ -127,6 +127,7 @@ export async function withTransaction<T>(
     : null
   const conn: Connection = poolConn ?? (connOrPool as Connection)
   const beginSql = getBeginStatement(mode)
+  let shouldDestroyPoolConn = false
 
   try {
     for (let attempt = 0; ; attempt++) {
@@ -136,9 +137,19 @@ export async function withTransaction<T>(
         await conn.commit()
         return result
       } catch (error) {
-        await conn.rollback().catch(() => {})
+        let rollbackFailed = false
+        try {
+          await conn.rollback()
+        } catch {
+          rollbackFailed = true
+          shouldDestroyPoolConn = true
+        }
 
-        if (attempt < retries && shouldRetry(error, attempt + 1)) {
+        if (
+          !rollbackFailed &&
+          attempt < retries &&
+          shouldRetry(error, attempt + 1)
+        ) {
           const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
           const jitter =
             expDelay > 0 ? Math.floor(Math.random() * Math.min(expDelay, 50)) : 0
@@ -152,6 +163,12 @@ export async function withTransaction<T>(
       }
     }
   } finally {
-    poolConn?.release()
+    if (poolConn) {
+      if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
+        poolConn.destroy()
+      } else {
+        poolConn.release()
+      }
+    }
   }
 }

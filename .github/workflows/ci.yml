@@ -28,7 +28,7 @@ jobs:
 
     services:
       tidb:
-        image: pingcap/tidb:latest
+        image: pingcap/tidb:v8.5.8
         ports:
           - 4000:4000
 

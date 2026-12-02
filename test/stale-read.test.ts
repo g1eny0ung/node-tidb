@@ -15,30 +15,30 @@ function createMockConnection() {
 }
 
 describe('formatStaleReadTimestamp', () => {
-  it('formats relative string durations into TiDB INTERVAL expressions', () => {
+  it('formats relative string durations into TiDB NOW(6) INTERVAL expressions', () => {
     expect(formatStaleReadTimestamp({ staleness: '5s' })).toBe(
-      'NOW() - INTERVAL 5 SECOND',
+      'NOW(6) - INTERVAL 5 SECOND',
     )
     expect(formatStaleReadTimestamp({ staleness: '500ms' })).toBe(
-      'NOW() - INTERVAL 500000 MICROSECOND',
+      'NOW(6) - INTERVAL 500000 MICROSECOND',
     )
     expect(formatStaleReadTimestamp({ staleness: '2m' })).toBe(
-      'NOW() - INTERVAL 2 MINUTE',
+      'NOW(6) - INTERVAL 2 MINUTE',
     )
     expect(formatStaleReadTimestamp({ staleness: '1h' })).toBe(
-      'NOW() - INTERVAL 1 HOUR',
+      'NOW(6) - INTERVAL 1 HOUR',
     )
     expect(formatStaleReadTimestamp({ staleness: '1d' })).toBe(
-      'NOW() - INTERVAL 1 DAY',
+      'NOW(6) - INTERVAL 1 DAY',
     )
   })
 
-  it('formats numeric staleness in seconds', () => {
+  it('formats numeric staleness in seconds with NOW(6)', () => {
     expect(formatStaleReadTimestamp({ staleness: 10 })).toBe(
-      'NOW() - INTERVAL 10 SECOND',
+      'NOW(6) - INTERVAL 10 SECOND',
     )
     expect(formatStaleReadTimestamp({ staleness: 1.5 })).toBe(
-      'NOW() - INTERVAL 1500000 MICROSECOND',
+      'NOW(6) - INTERVAL 1500000 MICROSECOND',
     )
   })
 
@@ -57,6 +57,9 @@ describe('formatStaleReadTimestamp', () => {
       RangeError,
     )
     expect(() => formatStaleReadTimestamp({ staleness: -5 })).toThrow(
+      RangeError,
+    )
+    expect(() => formatStaleReadTimestamp({ staleness: 0.0000001 })).toThrow(
       RangeError,
     )
     expect(() =>
@@ -80,7 +83,7 @@ describe('withStaleRead', () => {
     expect(result).toBe('stale-ok')
     expect(conn.query).toHaveBeenNthCalledWith(
       1,
-      'START TRANSACTION READ ONLY AS OF TIMESTAMP NOW() - INTERVAL 5 SECOND',
+      'START TRANSACTION READ ONLY AS OF TIMESTAMP NOW(6) - INTERVAL 5 SECOND',
     )
     expect(conn.query).toHaveBeenNthCalledWith(2, 'SELECT 1')
     expect(conn.commit).toHaveBeenCalledTimes(1)
@@ -114,5 +117,28 @@ describe('withStaleRead', () => {
     expect(value).toBe(7)
     expect(pool.getConnection).toHaveBeenCalledTimes(1)
     expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('destroys pooled connection when rollback fails', async () => {
+    const release = vi.fn()
+    const destroy = vi.fn()
+    const baseConn = createMockConnection()
+    baseConn.rollback.mockRejectedValueOnce(new Error('rollback failed'))
+    const poolConn = Object.assign(baseConn, {
+      release,
+      destroy,
+    }) as unknown as PoolConnection
+    const pool = {
+      getConnection: vi.fn().mockResolvedValue(poolConn),
+    } as unknown as Pool
+
+    await expect(
+      withStaleRead(pool, { staleness: '500ms' }, async () => {
+        throw new Error('stale query failed')
+      }),
+    ).rejects.toThrow('stale query failed')
+
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
   })
 })

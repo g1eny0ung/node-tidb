@@ -16,9 +16,25 @@ export interface BatchDmlOptions {
   dryRun?: boolean | 'query'
 }
 
+export interface BatchDmlExecuteOptions extends BatchDmlOptions {
+  dryRun?: false
+}
+
+export interface BatchDmlDryRunOptions extends BatchDmlOptions {
+  dryRun: true | 'query'
+}
+
 export interface BatchDmlResult {
   numberOfJobs: number
   jobStatus: string
+  rows: RowDataPacket[]
+}
+
+export interface BatchDmlDryRunResult {
+  dryRun: true | 'query'
+  numberOfJobs: null
+  jobStatus: 'dry run'
+  statements: string[]
   rows: RowDataPacket[]
 }
 
@@ -65,6 +81,69 @@ export function buildBatchDmlSql(
   return parts.join(' ')
 }
 
+function getRowRecord(row: unknown): Record<string, unknown> | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return null
+  }
+  const record = row as Record<string, unknown>
+  const values = Object.values(record)
+  if (
+    values.length === 1 &&
+    values[0] &&
+    typeof values[0] === 'object' &&
+    !Array.isArray(values[0])
+  ) {
+    return values[0] as Record<string, unknown>
+  }
+  return record
+}
+
+function findColumnCaseInsensitive(
+  row: unknown,
+  columnLower: string,
+  arrayIndex: number,
+): unknown {
+  if (row == null) {
+    return undefined
+  }
+  if (Array.isArray(row)) {
+    return row[arrayIndex]
+  }
+  const record = getRowRecord(row)
+  if (!record) {
+    return undefined
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (key.toLowerCase() === columnLower) {
+      return value
+    }
+  }
+  return undefined
+}
+
+function extractDryRunStatements(
+  rows: readonly RowDataPacket[],
+  dryRun: true | 'query',
+): string[] {
+  const preferredColumn =
+    dryRun === 'query' ? 'query statement' : 'split statement examples'
+
+  const statements: string[] = []
+  for (const row of rows) {
+    let val = findColumnCaseInsensitive(row, preferredColumn, 0)
+    if (val === undefined) {
+      const record = getRowRecord(row)
+      if (record) {
+        val = Object.values(record)[0]
+      }
+    }
+    if (val !== undefined && val !== null) {
+      statements.push(String(val))
+    }
+  }
+  return statements
+}
+
 /**
  * Executes a TiDB non-transactional `BATCH` DML statement to avoid hitting single-transaction
  * size limits (`txn-total-size-limit`) on large `DELETE` / `UPDATE` / `INSERT` workloads.
@@ -72,36 +151,82 @@ export function buildBatchDmlSql(
 export async function batchDml(
   connOrPool: Connection | Pool,
   dml: string,
-  options: BatchDmlOptions,
+  options: BatchDmlDryRunOptions,
+): Promise<BatchDmlDryRunResult>
+export async function batchDml(
+  connOrPool: Connection | Pool,
+  dml: string,
+  params: readonly unknown[],
+  options: BatchDmlDryRunOptions,
+): Promise<BatchDmlDryRunResult>
+export async function batchDml(
+  connOrPool: Connection | Pool,
+  dml: string,
+  options: BatchDmlExecuteOptions,
 ): Promise<BatchDmlResult>
 export async function batchDml(
   connOrPool: Connection | Pool,
   dml: string,
   params: readonly unknown[],
-  options: BatchDmlOptions,
+  options: BatchDmlExecuteOptions,
 ): Promise<BatchDmlResult>
+export async function batchDml(
+  connOrPool: Connection | Pool,
+  dml: string,
+  options: BatchDmlOptions,
+): Promise<BatchDmlResult | BatchDmlDryRunResult>
+export async function batchDml(
+  connOrPool: Connection | Pool,
+  dml: string,
+  params: readonly unknown[],
+  options: BatchDmlOptions,
+): Promise<BatchDmlResult | BatchDmlDryRunResult>
 export async function batchDml(
   connOrPool: Connection | Pool,
   dml: string,
   paramsOrOptions: readonly unknown[] | BatchDmlOptions,
   maybeOptions?: BatchDmlOptions,
-): Promise<BatchDmlResult> {
+): Promise<BatchDmlResult | BatchDmlDryRunResult> {
   const hasParams = Array.isArray(paramsOrOptions)
   const params = hasParams ? [...paramsOrOptions] : undefined
   const options = hasParams ? maybeOptions! : (paramsOrOptions as BatchDmlOptions)
 
   const sql = buildBatchDmlSql(dml, options)
+  const queryOptions = {
+    sql,
+    rowsAsArray: false,
+    nestTables: false,
+  }
   const [rows] = params
-    ? await connOrPool.query<RowDataPacket[]>(sql, params)
-    : await connOrPool.query<RowDataPacket[]>(sql)
+    ? await connOrPool.query<RowDataPacket[]>(queryOptions, params)
+    : await connOrPool.query<RowDataPacket[]>(queryOptions)
 
-  const summary = rows[0] ?? {}
-  const numberOfJobs = Number(
-    summary['NUMBER OF JOBS'] ?? summary['number of jobs'] ?? rows.length,
+  if (options.dryRun === true || options.dryRun === 'query') {
+    return {
+      dryRun: options.dryRun,
+      numberOfJobs: null,
+      jobStatus: 'dry run',
+      statements: extractDryRunStatements(rows, options.dryRun),
+      rows,
+    }
+  }
+
+  const summary = rows[0]
+  const rawNumberOfJobs = findColumnCaseInsensitive(
+    summary,
+    'number of jobs',
+    0,
   )
-  const jobStatus = String(
-    summary['JOB STATUS'] ?? summary['job status'] ?? 'all succeeded',
-  )
+  const rawJobStatus = findColumnCaseInsensitive(summary, 'job status', 1)
+
+  const numberOfJobs =
+    rawNumberOfJobs !== undefined && rawNumberOfJobs !== null
+      ? Number(rawNumberOfJobs)
+      : 0
+  const jobStatus =
+    rawJobStatus !== undefined && rawJobStatus !== null
+      ? String(rawJobStatus)
+      : 'all succeeded'
 
   return {
     numberOfJobs,

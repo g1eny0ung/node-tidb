@@ -73,16 +73,48 @@ export function parseTiDBVersion(raw: string): TiDBVersionInfo {
   return info
 }
 
+function getRowField(
+  row: unknown,
+  column: string,
+  index: number,
+): unknown {
+  if (row == null) {
+    return undefined
+  }
+  if (Array.isArray(row)) {
+    return row[index]
+  }
+  if (typeof row === 'object') {
+    const record = row as Record<string, unknown>
+    if (column in record) {
+      return record[column]
+    }
+    for (const value of Object.values(record)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        column in (value as Record<string, unknown>)
+      ) {
+        return (value as Record<string, unknown>)[column]
+      }
+    }
+  }
+  return undefined
+}
+
 /**
  * Queries `SELECT tidb_version()` and returns parsed TiDB version metadata.
  */
 export async function getTiDBVersion(
   connOrPool: Connection | Pool,
 ): Promise<TiDBVersionInfo> {
-  const [rows] = await connOrPool.query<RowDataPacket[]>(
-    'SELECT tidb_version() AS version',
-  )
-  const raw = String(rows[0]?.version ?? '')
+  const [rows] = await connOrPool.query<RowDataPacket[]>({
+    sql: 'SELECT tidb_version() AS version',
+    rowsAsArray: false,
+    nestTables: false,
+  })
+  const raw = String(getRowField(rows[0], 'version', 0) ?? '')
   return parseTiDBVersion(raw)
 }
 
@@ -92,20 +124,25 @@ export async function getTiDBVersion(
 export async function getClusterInfo(
   connOrPool: Connection | Pool,
 ): Promise<ClusterNodeInfo[]> {
-  const [rows] = await connOrPool.query<RowDataPacket[]>(
-    'SELECT TYPE, INSTANCE, STATUS_ADDRESS, VERSION, GIT_HASH, START_TIME, UPTIME, SERVER_ID FROM INFORMATION_SCHEMA.CLUSTER_INFO',
-  )
+  const [rows] = await connOrPool.query<RowDataPacket[]>({
+    sql: 'SELECT TYPE, INSTANCE, STATUS_ADDRESS, VERSION, GIT_HASH, START_TIME, UPTIME, SERVER_ID FROM INFORMATION_SCHEMA.CLUSTER_INFO',
+    rowsAsArray: false,
+    nestTables: false,
+  })
 
-  return rows.map((row) => ({
-    type: String(row.TYPE ?? ''),
-    instance: String(row.INSTANCE ?? ''),
-    statusAddress: String(row.STATUS_ADDRESS ?? ''),
-    version: String(row.VERSION ?? ''),
-    gitHash: String(row.GIT_HASH ?? ''),
-    startTime: String(row.START_TIME ?? ''),
-    uptime: String(row.UPTIME ?? ''),
-    ...(row.SERVER_ID !== undefined && row.SERVER_ID !== null
-      ? { serverId: Number(row.SERVER_ID) }
-      : {}),
-  }))
+  return rows.map((row) => {
+    const serverId = getRowField(row, 'SERVER_ID', 7)
+    return {
+      type: String(getRowField(row, 'TYPE', 0) ?? ''),
+      instance: String(getRowField(row, 'INSTANCE', 1) ?? ''),
+      statusAddress: String(getRowField(row, 'STATUS_ADDRESS', 2) ?? ''),
+      version: String(getRowField(row, 'VERSION', 3) ?? ''),
+      gitHash: String(getRowField(row, 'GIT_HASH', 4) ?? ''),
+      startTime: String(getRowField(row, 'START_TIME', 5) ?? ''),
+      uptime: String(getRowField(row, 'UPTIME', 6) ?? ''),
+      ...(serverId !== undefined && serverId !== null
+        ? { serverId: Number(serverId) }
+        : {}),
+    }
+  })
 }

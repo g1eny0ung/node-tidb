@@ -79,4 +79,53 @@ describe('getTiDBVersion & getClusterInfo', () => {
       },
     ])
   })
+
+  it('passes rowsAsArray: false, nestTables: false and handles array rows defensively', async () => {
+    const versionConn = {
+      query: vi.fn().mockResolvedValue([[[SAMPLE_VERSION]], []]),
+    } as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    const info = await getTiDBVersion(versionConn)
+    expect(versionConn.query).toHaveBeenCalledWith({
+      sql: 'SELECT tidb_version() AS version',
+      rowsAsArray: false,
+      nestTables: false,
+    })
+    expect(info.releaseVersion).toBe('v8.5.0')
+
+    const clusterConn = {
+      query: vi.fn().mockResolvedValue([
+        [
+          [
+            'tidb',
+            '127.0.0.1:4000',
+            '127.0.0.1:10080',
+            '8.5.8',
+            'abcdef',
+            '2026-12-02T00:00:00Z',
+            '10m',
+            2,
+          ],
+        ],
+        [],
+      ]),
+    } as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    const nodes = await getClusterInfo(clusterConn)
+    expect(clusterConn.query).toHaveBeenCalledWith({
+      sql: 'SELECT TYPE, INSTANCE, STATUS_ADDRESS, VERSION, GIT_HASH, START_TIME, UPTIME, SERVER_ID FROM INFORMATION_SCHEMA.CLUSTER_INFO',
+      rowsAsArray: false,
+      nestTables: false,
+    })
+    expect(nodes[0]).toEqual({
+      type: 'tidb',
+      instance: '127.0.0.1:4000',
+      statusAddress: '127.0.0.1:10080',
+      version: '8.5.8',
+      gitHash: 'abcdef',
+      startTime: '2026-12-02T00:00:00Z',
+      uptime: '10m',
+      serverId: 2,
+    })
+  })
 })
