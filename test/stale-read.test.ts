@@ -142,7 +142,7 @@ describe('withStaleRead', () => {
     expect(release).not.toHaveBeenCalled()
   })
 
-  it('rejects when connection already has SERVER_STATUS_IN_TRANS without starting a new transaction', async () => {
+  it('rejects when connection still has SERVER_STATUS_IN_TRANS after DO 0 refresh without starting a new transaction', async () => {
     const conn = Object.assign(createMockConnection(), {
       connection: { serverStatus: 0x0001 },
     }) as unknown as Connection & { query: ReturnType<typeof vi.fn> }
@@ -151,7 +151,34 @@ describe('withStaleRead', () => {
       withStaleRead(conn, { staleness: '5s' }, async () => 'nope'),
     ).rejects.toThrow(/already has an active transaction/)
 
-    expect(conn.query).not.toHaveBeenCalled()
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.query).toHaveBeenCalledWith('DO 0')
+  })
+
+  it('allows withStaleRead when stale SERVER_STATUS_IN_TRANS is cleared by DO 0 refresh', async () => {
+    const inner = { serverStatus: 0x0001 }
+    const conn = Object.assign(createMockConnection(), {
+      connection: inner,
+    }) as unknown as Connection & {
+      query: ReturnType<typeof vi.fn>
+      commit: ReturnType<typeof vi.fn>
+    }
+    conn.query.mockImplementation(async (sql: string) => {
+      if (sql === 'DO 0') {
+        inner.serverStatus = 0
+      }
+      return [[], []]
+    })
+
+    const result = await withStaleRead(conn, { staleness: '5s' }, async () => 'ok')
+
+    expect(result).toBe('ok')
+    expect(conn.query).toHaveBeenNthCalledWith(1, 'DO 0')
+    expect(conn.query).toHaveBeenNthCalledWith(
+      2,
+      'START TRANSACTION READ ONLY AS OF TIMESTAMP NOW(6) - INTERVAL 5 SECOND',
+    )
+    expect(conn.commit).toHaveBeenCalledTimes(1)
   })
 
   it('rejects nested withStaleRead on the same connection without clearing outer active state', async () => {

@@ -176,6 +176,9 @@ describe('PoolCluster and callback factory normalization', () => {
       'tidb://user:pass@gateway01.us-west-2.prod.aws.tidbcloud.com/test',
     )
     cluster.add({ host: '127.0.0.1', user: 'root' })
+    cluster
+      .on('warn', () => {})
+      .add('CHAINED', { host: '127.0.0.1', user: 'root', tidbCloud: true })
 
     const coreNodes = (
       cluster as unknown as {
@@ -206,16 +209,22 @@ describe('PoolCluster and callback factory normalization', () => {
     expect(coreNodes['CLUSTER::1']!.pool.config.connectionConfig.port).toBe(
       4000,
     )
+    expect(coreNodes.CHAINED!.pool.config.connectionConfig.ssl).toMatchObject(
+      DEFAULT_TIDB_CLOUD_SSL,
+    )
 
     await cluster.end()
   })
 
   it('normalizes port 4000 and TiDB Cloud TLS in callback createPoolCluster and *Promise factories', async () => {
     const cbCluster = createCallbackPoolCluster()
-    cbCluster.add('CLOUD', {
-      host: 'gateway01.us-west-2.prod.aws.tidbcloud.com',
-      user: 'root',
-    })
+    cbCluster
+      .on('warn', () => {})
+      .add('CLOUD', {
+        host: 'gateway01.us-west-2.prod.aws.tidbcloud.com',
+        user: 'root',
+        tidbCloud: true,
+      })
     const cbNodes = (
       cbCluster as unknown as {
         _nodes: Record<
@@ -250,7 +259,9 @@ describe('PoolCluster and callback factory normalization', () => {
     await pPool.end()
 
     const pCluster = createPoolClusterPromise()
-    pCluster.add('LOCAL', { host: '127.0.0.1', user: 'root' })
+    pCluster
+      .on('warn', () => {})
+      .add('LOCAL', { host: '127.0.0.1', user: 'root', tidbCloud: false })
     const pClusterNodes = (
       pCluster as unknown as {
         poolCluster: {
@@ -279,6 +290,9 @@ describe('module exports', () => {
     expect(Array.isArray(CharsetToEncoding)).toBe(true)
     expect(typeof TypedParameter).toBe('object')
     expect('createServer' in tidb).toBe(false)
+    expect('authPlugins' in tidb).toBe(false)
+    // @ts-expect-error authPlugins does not exist on mysql2/promise default client
+    void tidb.authPlugins
 
     expect(typeof createCallbackConnection).toBe('function')
     expect(callbackConnect).toBe(createCallbackConnection)
@@ -318,18 +332,16 @@ describe('module exports', () => {
     expect(typeof esmMain.Charsets).toBe('object')
     expect(typeof esmMain.TypedParameter).toBe('object')
     expect('createServer' in esmMain).toBe(false)
+    expect('authPlugins' in esmMain).toBe(false)
 
     expect(typeof cjsMain.Types).toBe('object')
     expect('createServer' in cjsMain).toBe(false)
+    expect('authPlugins' in cjsMain).toBe(false)
 
-    expect(typeof esmCallback.Types).toBe('object')
-    expect(typeof esmCallback.Charsets).toBe('object')
-    expect(typeof esmCallback.createServer).toBe('function')
-    expect(typeof esmCallback.connect).toBe('function')
-    expect(typeof esmCallback.createConnectionPromise).toBe('function')
-
-    expect(typeof cjsCallback.Types).toBe('object')
-    expect(typeof cjsCallback.createServer).toBe('function')
-    expect(typeof cjsCallback.connect).toBe('function')
+    // Ensure every mysql2 runtime export is preserved on tidb/callback (both ESM and CJS)
+    for (const key of Object.keys(mysql)) {
+      expect(key in esmCallback).toBe(true)
+      expect(key in cjsCallback).toBe(true)
+    }
   })
 })

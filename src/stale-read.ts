@@ -121,7 +121,7 @@ export async function withStaleRead<T>(
   let markedActive = false
 
   try {
-    assertNotInTransaction(conn, 'withStaleRead')
+    await assertNotInTransaction(conn, 'withStaleRead')
     markTransactionActive(conn)
     markedActive = true
 
