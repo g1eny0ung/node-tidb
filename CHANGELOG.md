@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-03
+
+### Fixed
+
+- Prevented `withTransaction` and `withStaleRead` from implicitly committing an existing transaction when called on a connection that already has an active transaction, while refreshing potentially stale `SERVER_STATUS_IN_TRANS` flags via a no-op `DO 0` and marking connections synchronously before any `await` to close concurrent race windows.
+- Normalized TiDB defaults (port `4000`, `tidb://` URIs, TiDB Cloud TLS) consistently across all public connection factories, including `createPoolCluster().add(...)` (with preserved fluent chaining types such as `.on(...).add(...)`) and `tidb/callback` factories (`connect`, `createConnectionPromise`, `createPoolPromise`, `createPoolClusterPromise`).
+- Cloned `ssl` option objects in `normalizeConfig` so passing the frozen `DEFAULT_TIDB_CLOUD_SSL` export (or any frozen object) no longer throws inside `mysql2`'s `ConnectionConfig`.
+- Rejected `Pool` arguments in `setTiDBSessionVariables` at both compile time and runtime (`TypeError`), requiring a single `Connection` or borrowed `PoolConnection`.
+- Aligned TypeScript declarations and runtime ESM/CJS exports for both `tidb` and `tidb/callback`: explicitly re-exported `Types`, `Charsets`, `CharsetToEncoding`, `TypedParameter`, and all `mysql2` / `mysql2/promise` runtime values while removing phantom `createServer` and `authPlugins` declarations from the Promise entry.
+
+### Added
+
+- Added TiDB error code `8002` (`can not retry select for update statement`) to `TIDB_RETRYABLE_ERROR_CODES`.
+
+### Documentation
+
+- Clarified that `withReadEngine` and `withReplicaRead` require exclusive use of a `Connection` (pass a `Pool` for concurrent workloads) and that `setTiDBSessionVariables` requires an individual connection.
+
 ## [1.0.1] - 2026-12-02
 
 ### Security
@@ -50,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced `vite` build setup with `tsdown` for ESM/CJS bundles and TypeScript declarations.
 - Updated CI to use `pingcap/tidb:latest` Docker service, Node.js `22.x` / `24.x`, and `pnpm` 12.
 
-[Unreleased]: https://github.com/g1eny0ung/node-tidb/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/g1eny0ung/node-tidb/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/g1eny0ung/node-tidb/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/g1eny0ung/node-tidb/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/g1eny0ung/node-tidb/releases/tag/v1.0.0
