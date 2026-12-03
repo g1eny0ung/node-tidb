@@ -174,7 +174,7 @@ describe('withTransaction', () => {
     expect(release).not.toHaveBeenCalled()
   })
 
-  it('rejects when connection already has SERVER_STATUS_IN_TRANS without issuing BEGIN', async () => {
+  it('rejects when connection still has SERVER_STATUS_IN_TRANS after DO 0 refresh without issuing BEGIN', async () => {
     const conn = Object.assign(createMockConnection(), {
       connection: { serverStatus: 0x0001 },
     }) as unknown as Connection & {
@@ -187,9 +187,34 @@ describe('withTransaction', () => {
       /already has an active transaction/,
     )
 
-    expect(conn.query).not.toHaveBeenCalled()
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.query).toHaveBeenCalledWith('DO 0')
     expect(conn.commit).not.toHaveBeenCalled()
     expect(conn.rollback).not.toHaveBeenCalled()
+  })
+
+  it('allows withTransaction when stale SERVER_STATUS_IN_TRANS is cleared by DO 0 refresh', async () => {
+    const inner = { serverStatus: 0x0001 }
+    const conn = Object.assign(createMockConnection(), {
+      connection: inner,
+    }) as unknown as Connection & {
+      query: ReturnType<typeof vi.fn>
+      commit: ReturnType<typeof vi.fn>
+      rollback: ReturnType<typeof vi.fn>
+    }
+    conn.query.mockImplementation(async (sql: string) => {
+      if (sql === 'DO 0') {
+        inner.serverStatus = 0
+      }
+      return [[], []]
+    })
+
+    const result = await withTransaction(conn, async () => 'recovered')
+
+    expect(result).toBe('recovered')
+    expect(conn.query).toHaveBeenNthCalledWith(1, 'DO 0')
+    expect(conn.query).toHaveBeenNthCalledWith(2, 'BEGIN')
+    expect(conn.commit).toHaveBeenCalledTimes(1)
   })
 
   it('rejects nested withTransaction and withStaleRead on the same connection', async () => {

@@ -105,19 +105,14 @@ export function normalizeConfig(
   return normalized
 }
 
-export type TiDBPoolClusterLike<TCluster> = Omit<TCluster, 'add'> & {
-  add(config: TiDBPoolOptions): void
-  add(group: string, connectionUri: string): void
-  add(group: string, config: TiDBPoolOptions): void
-}
-
 /**
  * Wraps a mysql2 PoolCluster instance so every `add(...)` call normalizes TiDB defaults
  * (port 4000, `tidb://` URIs, TiDB Cloud TLS, and safe SSL cloning).
  */
 export function wrapPoolCluster<
   TCluster extends { add: (...args: any[]) => unknown },
->(cluster: TCluster): TiDBPoolClusterLike<TCluster> {
+  TResult extends TCluster = TCluster,
+>(cluster: TCluster): TResult {
   const originalAdd = cluster.add.bind(cluster)
   cluster.add = ((
     groupOrConfig: string | TiDBPoolOptions,
@@ -132,5 +127,5 @@ export function wrapPoolCluster<
     return originalAdd(normalizeConfig(groupOrConfig))
   }) as TCluster['add']
 
-  return cluster as unknown as TiDBPoolClusterLike<TCluster>
+  return cluster as TResult
 }

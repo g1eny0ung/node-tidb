@@ -13,7 +13,6 @@ import {
   wrapPoolCluster,
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
-  type TiDBPoolClusterLike,
   type TiDBPoolOptions,
 } from './config.js'
 import {
@@ -142,7 +141,11 @@ export {
   type BatchDmlResult,
 }
 
-export type TiDBPoolCluster = TiDBPoolClusterLike<PoolCluster>
+export interface TiDBPoolCluster extends PoolCluster {
+  add(config: TiDBPoolOptions): void
+  add(group: string, connectionUri: string): void
+  add(group: string, config: TiDBPoolOptions): void
+}
 
 export function createConnection(
   config: string | TiDBConnectionOptions,
@@ -157,12 +160,18 @@ export function createPool(config: string | TiDBPoolOptions): Pool {
 export function createPoolCluster(
   config?: PoolClusterOptions,
 ): TiDBPoolCluster {
-  return wrapPoolCluster(mysql.createPoolCluster(config))
+  return wrapPoolCluster<PoolCluster, TiDBPoolCluster>(
+    mysql.createPoolCluster(config),
+  )
 }
 
 export type TiDBPromiseClient = Omit<
   typeof mysql,
-  'createConnection' | 'createPool' | 'createPoolCluster' | 'createServer'
+  | 'createConnection'
+  | 'createPool'
+  | 'createPoolCluster'
+  | 'createServer'
+  | 'authPlugins'
 > & {
   DEFAULT_TIDB_PORT: typeof DEFAULT_TIDB_PORT
   DEFAULT_TIDB_CLOUD_SSL: typeof DEFAULT_TIDB_CLOUD_SSL

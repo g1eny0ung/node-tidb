@@ -137,7 +137,7 @@ export async function withTransaction<T>(
   let markedActive = false
 
   try {
-    assertNotInTransaction(conn, 'withTransaction')
+    await assertNotInTransaction(conn, 'withTransaction')
     markTransactionActive(conn)
     markedActive = true
 
