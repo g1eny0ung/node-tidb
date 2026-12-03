@@ -3,6 +3,7 @@ import type { Connection, Pool, PoolConnection } from 'mysql2/promise'
 import {
   TIDB_RETRYABLE_ERROR_CODES,
   isRetryableTiDBError,
+  withStaleRead,
   withTransaction,
 } from '../src/index.js'
 
@@ -19,7 +20,8 @@ function createMockConnection() {
 }
 
 describe('isRetryableTiDBError', () => {
-  it('recognizes retryable TiDB/MySQL error numbers', () => {
+  it('recognizes retryable TiDB/MySQL error numbers including 8002', () => {
+    expect(TIDB_RETRYABLE_ERROR_CODES.has(8002)).toBe(true)
     for (const errno of TIDB_RETRYABLE_ERROR_CODES) {
       expect(isRetryableTiDBError({ errno })).toBe(true)
     }
@@ -170,5 +172,40 @@ describe('withTransaction', () => {
     expect(baseConn.query).toHaveBeenCalledTimes(1)
     expect(destroy).toHaveBeenCalledTimes(1)
     expect(release).not.toHaveBeenCalled()
+  })
+
+  it('rejects when connection already has SERVER_STATUS_IN_TRANS without issuing BEGIN', async () => {
+    const conn = Object.assign(createMockConnection(), {
+      connection: { serverStatus: 0x0001 },
+    }) as unknown as Connection & {
+      query: ReturnType<typeof vi.fn>
+      commit: ReturnType<typeof vi.fn>
+      rollback: ReturnType<typeof vi.fn>
+    }
+
+    await expect(withTransaction(conn, async () => 'nope')).rejects.toThrow(
+      /already has an active transaction/,
+    )
+
+    expect(conn.query).not.toHaveBeenCalled()
+    expect(conn.commit).not.toHaveBeenCalled()
+    expect(conn.rollback).not.toHaveBeenCalled()
+  })
+
+  it('rejects nested withTransaction and withStaleRead on the same connection', async () => {
+    const conn = createMockConnection()
+
+    await withTransaction(conn, async (tx) => {
+      await expect(withTransaction(tx, async () => 'inner')).rejects.toThrow(
+        /already has an active transaction/,
+      )
+      await expect(
+        withStaleRead(tx, { staleness: '5s' }, async () => 'stale'),
+      ).rejects.toThrow(/already has an active transaction/)
+    })
+
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.query).toHaveBeenCalledWith('BEGIN')
+    expect(conn.commit).toHaveBeenCalledTimes(1)
   })
 })

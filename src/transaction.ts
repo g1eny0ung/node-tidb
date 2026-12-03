@@ -1,4 +1,9 @@
 import type { Connection, Pool, PoolConnection } from 'mysql2/promise'
+import {
+  assertNotInTransaction,
+  markTransactionActive,
+  unmarkTransactionActive,
+} from './transaction-state.js'
 
 export type TiDBTransactionMode = 'optimistic' | 'pessimistic'
 
@@ -6,13 +11,14 @@ export type TiDBTransactionMode = 'optimistic' | 'pessimistic'
  * TiDB & MySQL error numbers that are safe to retry by re-running the transaction.
  * - 1205: Lock wait timeout exceeded
  * - 1213: Deadlock found when trying to get lock
+ * - 8002: Cannot retry SELECT FOR UPDATE statement (TiDB)
  * - 8005: Write conflict (TiDB)
  * - 8022: Transaction commit failed (TiDB)
  * - 8028: Information schema is changed (TiDB)
  * - 9007: Write conflict (TiDB)
  */
 export const TIDB_RETRYABLE_ERROR_CODES: ReadonlySet<number> = new Set([
-  1205, 1213, 8005, 8022, 8028, 9007,
+  1205, 1213, 8002, 8005, 8022, 8028, 9007,
 ])
 
 const RETRYABLE_ERROR_NAMES: ReadonlySet<string> = new Set([
@@ -128,8 +134,13 @@ export async function withTransaction<T>(
   const conn: Connection = poolConn ?? (connOrPool as Connection)
   const beginSql = getBeginStatement(mode)
   let shouldDestroyPoolConn = false
+  let markedActive = false
 
   try {
+    assertNotInTransaction(conn, 'withTransaction')
+    markTransactionActive(conn)
+    markedActive = true
+
     for (let attempt = 0; ; attempt++) {
       await conn.query(beginSql)
       try {
@@ -163,6 +174,9 @@ export async function withTransaction<T>(
       }
     }
   } finally {
+    if (markedActive) {
+      unmarkTransactionActive(conn)
+    }
     if (poolConn) {
       if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
         poolConn.destroy()

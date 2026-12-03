@@ -87,4 +87,27 @@ describe.skipIf(!runIntegration)(
 
     expect(result).toBe(1)
   })
+
+  it('rejects withTransaction and withStaleRead inside an active transaction without implicitly committing outer writes', async () => {
+    await connection.beginTransaction()
+    await connection.query('INSERT INTO txn_items (id, val) VALUES (?, ?)', [
+      99,
+      'uncommitted',
+    ])
+
+    await expect(
+      withTransaction(connection, async () => 'nested'),
+    ).rejects.toThrow(/already has an active transaction/)
+
+    await expect(
+      withStaleRead(connection, { staleness: '1s' }, async () => 'stale'),
+    ).rejects.toThrow(/already has an active transaction/)
+
+    await connection.rollback()
+
+    const [rows] = await connection.query<RowDataPacket[]>(
+      'SELECT id FROM txn_items WHERE id = 99',
+    )
+    expect(rows).toEqual([])
+  })
 })
