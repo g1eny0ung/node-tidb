@@ -135,6 +135,10 @@ async function withSessionVariable<T>(
 /**
  * Temporarily sets `tidb_isolation_read_engines` for the scope of `fn` and restores
  * the previous session value afterward.
+ *
+ * When passing a `Connection`, it must be used exclusively for the duration of this call;
+ * concurrent calls sharing the same `Connection` can overwrite each other's session state.
+ * Pass a `Pool` for concurrent workloads.
  */
 export async function withReadEngine<T>(
   connOrPool: Connection | Pool,
@@ -165,6 +169,10 @@ export async function withReadEngine<T>(
 /**
  * Temporarily sets `tidb_replica_read` for the scope of `fn` and restores
  * the previous session value afterward.
+ *
+ * When passing a `Connection`, it must be used exclusively for the duration of this call;
+ * concurrent calls sharing the same `Connection` can overwrite each other's session state.
+ * Pass a `Pool` for concurrent workloads.
  */
 export async function withReplicaRead<T>(
   connOrPool: Connection | Pool,

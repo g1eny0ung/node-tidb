@@ -27,12 +27,27 @@ const ALLOWED_SESSION_VARIABLES: ReadonlySet<keyof TiDBSessionVariables> =
   ])
 
 /**
- * Sets one or more typed TiDB session variables on a connection using parameterized queries.
+ * Sets one or more typed TiDB session variables on a single connection using parameterized queries.
+ *
+ * Requires an individual `Connection` (or a `PoolConnection` borrowed via `pool.getConnection()`).
+ * Passing a `Pool` is rejected because `SET SESSION` only affects a single connection.
  */
 export async function setTiDBSessionVariables(
-  connection: Connection,
+  connection: Connection & { getConnection?: never },
   variables: TiDBSessionVariables,
 ): Promise<void> {
+  if (
+    connection &&
+    'getConnection' in connection &&
+    typeof (connection as { getConnection?: unknown }).getConnection ===
+      'function'
+  ) {
+    throw new TypeError(
+      'setTiDBSessionVariables() requires a single Connection (or borrowed PoolConnection), not a Pool. ' +
+        'Acquire a connection with pool.getConnection() first so session variables apply consistently.',
+    )
+  }
+
   const entries = Object.entries(variables).filter(
     ([, value]) => value !== undefined,
   ) as [keyof TiDBSessionVariables, unknown][]

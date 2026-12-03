@@ -234,4 +234,23 @@ describe('setTiDBSessionVariables', () => {
       setTiDBSessionVariables(conn, { unknown_var: 1 } as never),
     ).rejects.toThrow(RangeError)
   })
+
+  it('rejects a Pool at both compile-time and runtime', async () => {
+    const pool = {
+      getConnection: vi.fn(),
+      query: vi.fn(),
+    } as unknown as Pool
+
+    await expect(
+      // @ts-expect-error setTiDBSessionVariables requires a single Connection, not a Pool
+      setTiDBSessionVariables(pool, { tidb_txn_mode: 'optimistic' }),
+    ).rejects.toThrow(TypeError)
+
+    await expect(
+      // @ts-expect-error setTiDBSessionVariables requires a single Connection, not a Pool
+      setTiDBSessionVariables(pool, {}),
+    ).rejects.toThrow(TypeError)
+
+    expect(pool.query).not.toHaveBeenCalled()
+  })
 })
