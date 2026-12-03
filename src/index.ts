@@ -83,6 +83,16 @@ export const {
   TypedParameter,
 } = mysql
 
+const rawMysqlPromise = mysql as unknown as {
+  PromisePool: unknown
+  PromiseConnection: unknown
+  PromisePoolConnection: unknown
+}
+
+export const PromisePool = rawMysqlPromise.PromisePool
+export const PromiseConnection = rawMysqlPromise.PromiseConnection
+export const PromisePoolConnection = rawMysqlPromise.PromisePoolConnection
+
 export {
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
