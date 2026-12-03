@@ -141,4 +141,34 @@ describe('withStaleRead', () => {
     expect(destroy).toHaveBeenCalledTimes(1)
     expect(release).not.toHaveBeenCalled()
   })
+
+  it('rejects when connection already has SERVER_STATUS_IN_TRANS without starting a new transaction', async () => {
+    const conn = Object.assign(createMockConnection(), {
+      connection: { serverStatus: 0x0001 },
+    }) as unknown as Connection & { query: ReturnType<typeof vi.fn> }
+
+    await expect(
+      withStaleRead(conn, { staleness: '5s' }, async () => 'nope'),
+    ).rejects.toThrow(/already has an active transaction/)
+
+    expect(conn.query).not.toHaveBeenCalled()
+  })
+
+  it('rejects nested withStaleRead on the same connection without clearing outer active state', async () => {
+    const conn = createMockConnection()
+
+    await withStaleRead(conn, { staleness: '5s' }, async (tx) => {
+      await expect(
+        withStaleRead(tx, { staleness: '1s' }, async () => 'inner'),
+      ).rejects.toThrow(/already has an active transaction/)
+
+      // Outer transaction is still marked active after inner rejection
+      await expect(
+        withStaleRead(tx, { staleness: '1s' }, async () => 'inner2'),
+      ).rejects.toThrow(/already has an active transaction/)
+    })
+
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.commit).toHaveBeenCalledTimes(1)
+  })
 })

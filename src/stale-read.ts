@@ -1,5 +1,10 @@
 import mysql from 'mysql2/promise'
 import type { Connection, Pool, PoolConnection } from 'mysql2/promise'
+import {
+  assertNotInTransaction,
+  markTransactionActive,
+  unmarkTransactionActive,
+} from './transaction-state.js'
 
 export type StaleReadOptions =
   | {
@@ -113,8 +118,13 @@ export async function withStaleRead<T>(
     : null
   const conn: Connection = poolConn ?? (connOrPool as Connection)
   let shouldDestroyPoolConn = false
+  let markedActive = false
 
   try {
+    assertNotInTransaction(conn, 'withStaleRead')
+    markTransactionActive(conn)
+    markedActive = true
+
     await conn.query(
       `START TRANSACTION READ ONLY AS OF TIMESTAMP ${timestampExpr}`,
     )
@@ -131,6 +141,9 @@ export async function withStaleRead<T>(
       throw error
     }
   } finally {
+    if (markedActive) {
+      unmarkTransactionActive(conn)
+    }
     if (poolConn) {
       if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
         poolConn.destroy()

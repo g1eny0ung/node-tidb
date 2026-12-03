@@ -72,7 +72,7 @@ conn.query('SELECT tidb_version()', (err, results) => {
 
 ### Transactions with Automatic Retry
 
-`withTransaction` supports TiDB `optimistic` / `pessimistic` modes and automatically retries retryable TiDB/MySQL errors (`1205`, `1213`, `8005`, `8022`, `8028`, `9007`) with exponential backoff. Works with both `Connection` and `Pool`.
+`withTransaction` supports TiDB `optimistic` / `pessimistic` modes and automatically retries retryable TiDB/MySQL errors (`1205`, `1213`, `8002`, `8005`, `8022`, `8028`, `9007`) with exponential backoff. Works with both `Connection` and `Pool`.
 
 ```ts
 import { createPool, withTransaction } from 'tidb'
