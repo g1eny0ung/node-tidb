@@ -98,7 +98,39 @@ export function normalizeConfig(
 
   if (shouldEnableCloudSsl && normalized.ssl === undefined && !hasUriSslParam) {
     normalized.ssl = { ...DEFAULT_TIDB_CLOUD_SSL }
+  } else if (normalized.ssl && typeof normalized.ssl === 'object') {
+    normalized.ssl = { ...normalized.ssl }
   }
 
   return normalized
+}
+
+export type TiDBPoolClusterLike<TCluster> = Omit<TCluster, 'add'> & {
+  add(config: TiDBPoolOptions): void
+  add(group: string, connectionUri: string): void
+  add(group: string, config: TiDBPoolOptions): void
+}
+
+/**
+ * Wraps a mysql2 PoolCluster instance so every `add(...)` call normalizes TiDB defaults
+ * (port 4000, `tidb://` URIs, TiDB Cloud TLS, and safe SSL cloning).
+ */
+export function wrapPoolCluster<
+  TCluster extends { add: (...args: any[]) => unknown },
+>(cluster: TCluster): TiDBPoolClusterLike<TCluster> {
+  const originalAdd = cluster.add.bind(cluster)
+  cluster.add = ((
+    groupOrConfig: string | TiDBPoolOptions,
+    config?: string | TiDBPoolOptions,
+  ) => {
+    if (typeof groupOrConfig === 'string') {
+      if (config !== undefined) {
+        return originalAdd(groupOrConfig, normalizeConfig(config))
+      }
+      return originalAdd(groupOrConfig)
+    }
+    return originalAdd(normalizeConfig(groupOrConfig))
+  }) as TCluster['add']
+
+  return cluster as unknown as TiDBPoolClusterLike<TCluster>
 }

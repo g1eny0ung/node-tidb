@@ -1,12 +1,19 @@
 import mysql from 'mysql2/promise'
-import type { Connection, Pool, PoolCluster, PoolClusterOptions } from 'mysql2/promise'
+import type {
+  Connection as PromiseConnectionType,
+  Pool,
+  PoolCluster,
+  PoolClusterOptions,
+} from 'mysql2/promise'
 import {
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
   isTiDBCloudHost,
   normalizeConfig,
+  wrapPoolCluster,
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
+  type TiDBPoolClusterLike,
   type TiDBPoolOptions,
 } from './config.js'
 import {
@@ -58,7 +65,25 @@ import {
   type BatchDmlResult,
 } from './batch.js'
 
-export * from 'mysql2/promise'
+export type * from 'mysql2/promise'
+export {
+  Connection,
+  PoolConnection,
+  escape,
+  escapeId,
+  format,
+  raw,
+  expand,
+  setMaxParserCache,
+  clearParserCache,
+} from 'mysql2/promise'
+export const {
+  Types,
+  Charsets,
+  CharsetToEncoding,
+  TypedParameter,
+} = mysql
+
 export {
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
@@ -117,9 +142,11 @@ export {
   type BatchDmlResult,
 }
 
+export type TiDBPoolCluster = TiDBPoolClusterLike<PoolCluster>
+
 export function createConnection(
   config: string | TiDBConnectionOptions,
-): Promise<Connection> {
+): Promise<PromiseConnectionType> {
   return mysql.createConnection(normalizeConfig(config))
 }
 
@@ -127,13 +154,15 @@ export function createPool(config: string | TiDBPoolOptions): Pool {
   return mysql.createPool(normalizeConfig(config))
 }
 
-export function createPoolCluster(config?: PoolClusterOptions): PoolCluster {
-  return mysql.createPoolCluster(config)
+export function createPoolCluster(
+  config?: PoolClusterOptions,
+): TiDBPoolCluster {
+  return wrapPoolCluster(mysql.createPoolCluster(config))
 }
 
 export type TiDBPromiseClient = Omit<
   typeof mysql,
-  'createConnection' | 'createPool' | 'createPoolCluster'
+  'createConnection' | 'createPool' | 'createPoolCluster' | 'createServer'
 > & {
   DEFAULT_TIDB_PORT: typeof DEFAULT_TIDB_PORT
   DEFAULT_TIDB_CLOUD_SSL: typeof DEFAULT_TIDB_CLOUD_SSL

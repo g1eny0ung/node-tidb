@@ -1,16 +1,48 @@
 import mysql from 'mysql2'
-import type { Connection, Pool, PoolCluster, PoolClusterOptions } from 'mysql2'
+import mysqlPromise from 'mysql2/promise'
+import type {
+  Connection as CallbackConnectionType,
+  Pool,
+  PoolCluster,
+  PoolClusterOptions,
+} from 'mysql2'
+import type {
+  Connection as PromiseConnectionType,
+  Pool as PromisePoolType,
+  PoolCluster as PromisePoolClusterType,
+} from 'mysql2/promise'
 import {
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
   isTiDBCloudHost,
   normalizeConfig,
+  wrapPoolCluster,
   type TiDBConnectionOptions,
   type TiDBExtraOptions,
+  type TiDBPoolClusterLike,
   type TiDBPoolOptions,
 } from './config.js'
 
-export * from 'mysql2'
+export type * from 'mysql2'
+export {
+  Connection,
+  PoolConnection,
+  escape,
+  escapeId,
+  format,
+  raw,
+  expand,
+  createServer,
+  setMaxParserCache,
+  clearParserCache,
+} from 'mysql2'
+export const {
+  Types,
+  Charsets,
+  CharsetToEncoding,
+  TypedParameter,
+} = mysql
+
 export {
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
@@ -21,18 +53,43 @@ export {
   type TiDBPoolOptions,
 }
 
+export type TiDBCallbackPoolCluster = TiDBPoolClusterLike<PoolCluster>
+export type TiDBPromisePoolCluster = TiDBPoolClusterLike<PromisePoolClusterType>
+
 export function createConnection(
   config: string | TiDBConnectionOptions,
-): Connection {
+): CallbackConnectionType {
   return mysql.createConnection(normalizeConfig(config))
 }
+
+export const connect = createConnection
 
 export function createPool(config: string | TiDBPoolOptions): Pool {
   return mysql.createPool(normalizeConfig(config))
 }
 
-export function createPoolCluster(config?: PoolClusterOptions): PoolCluster {
-  return mysql.createPoolCluster(config)
+export function createPoolCluster(
+  config?: PoolClusterOptions,
+): TiDBCallbackPoolCluster {
+  return wrapPoolCluster(mysql.createPoolCluster(config))
+}
+
+export function createConnectionPromise(
+  config: string | TiDBConnectionOptions,
+): Promise<PromiseConnectionType> {
+  return mysqlPromise.createConnection(normalizeConfig(config))
+}
+
+export function createPoolPromise(
+  config: string | TiDBPoolOptions,
+): PromisePoolType {
+  return mysqlPromise.createPool(normalizeConfig(config))
+}
+
+export function createPoolClusterPromise(
+  config?: PoolClusterOptions,
+): TiDBPromisePoolCluster {
+  return wrapPoolCluster(mysqlPromise.createPoolCluster(config))
 }
 
 export type TiDBCallbackClient = Omit<
@@ -44,8 +101,12 @@ export type TiDBCallbackClient = Omit<
   isTiDBCloudHost: typeof isTiDBCloudHost
   normalizeConfig: typeof normalizeConfig
   createConnection: typeof createConnection
+  connect: typeof connect
   createPool: typeof createPool
   createPoolCluster: typeof createPoolCluster
+  createConnectionPromise: typeof createConnectionPromise
+  createPoolPromise: typeof createPoolPromise
+  createPoolClusterPromise: typeof createPoolClusterPromise
 }
 
 const tidb: TiDBCallbackClient = {
@@ -55,8 +116,12 @@ const tidb: TiDBCallbackClient = {
   isTiDBCloudHost,
   normalizeConfig,
   createConnection,
+  connect,
   createPool,
   createPoolCluster,
+  createConnectionPromise,
+  createPoolPromise,
+  createPoolClusterPromise,
 }
 
 export default tidb
