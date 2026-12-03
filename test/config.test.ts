@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import mysql from 'mysql2'
+import mysqlPromise from 'mysql2/promise'
 import { describe, expect, it } from 'vitest'
 import tidb, {
   Charsets,
@@ -328,15 +329,16 @@ describe('module exports', () => {
     const cjsMain = require(distIndexCjs)
     const cjsCallback = require(distCallbackCjs)
 
-    expect(typeof esmMain.Types).toBe('object')
-    expect(typeof esmMain.Charsets).toBe('object')
-    expect(typeof esmMain.TypedParameter).toBe('object')
     expect('createServer' in esmMain).toBe(false)
     expect('authPlugins' in esmMain).toBe(false)
-
-    expect(typeof cjsMain.Types).toBe('object')
     expect('createServer' in cjsMain).toBe(false)
     expect('authPlugins' in cjsMain).toBe(false)
+
+    // Ensure every mysql2/promise runtime export is preserved on tidb (both ESM and CJS)
+    for (const key of Object.keys(mysqlPromise)) {
+      expect(key in esmMain).toBe(true)
+      expect(key in cjsMain).toBe(true)
+    }
 
     // Ensure every mysql2 runtime export is preserved on tidb/callback (both ESM and CJS)
     for (const key of Object.keys(mysql)) {

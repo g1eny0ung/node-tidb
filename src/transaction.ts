@@ -1,9 +1,5 @@
 import type { Connection, Pool, PoolConnection } from 'mysql2/promise'
-import {
-  assertNotInTransaction,
-  markTransactionActive,
-  unmarkTransactionActive,
-} from './transaction-state.js'
+import { acquireTransactionGuard } from './transaction-state.js'
 
 export type TiDBTransactionMode = 'optimistic' | 'pessimistic'
 
@@ -134,12 +130,10 @@ export async function withTransaction<T>(
   const conn: Connection = poolConn ?? (connOrPool as Connection)
   const beginSql = getBeginStatement(mode)
   let shouldDestroyPoolConn = false
-  let markedActive = false
+  let releaseGuard: (() => void) | null = null
 
   try {
-    await assertNotInTransaction(conn, 'withTransaction')
-    markTransactionActive(conn)
-    markedActive = true
+    releaseGuard = await acquireTransactionGuard(conn, 'withTransaction')
 
     for (let attempt = 0; ; attempt++) {
       await conn.query(beginSql)
@@ -174,9 +168,7 @@ export async function withTransaction<T>(
       }
     }
   } finally {
-    if (markedActive) {
-      unmarkTransactionActive(conn)
-    }
+    releaseGuard?.()
     if (poolConn) {
       if (shouldDestroyPoolConn && typeof poolConn.destroy === 'function') {
         poolConn.destroy()

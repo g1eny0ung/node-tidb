@@ -233,4 +233,23 @@ describe('withTransaction', () => {
     expect(conn.query).toHaveBeenCalledWith('BEGIN')
     expect(conn.commit).toHaveBeenCalledTimes(1)
   })
+
+  it('rejects concurrent withTransaction calls started synchronously on the same connection', async () => {
+    const conn = createMockConnection()
+    let secondRan = false
+
+    const [first, second] = await Promise.allSettled([
+      withTransaction(conn, async () => 'first-ok'),
+      withTransaction(conn, async () => {
+        secondRan = true
+        return 'second-ok'
+      }),
+    ])
+
+    expect(first.status).toBe('fulfilled')
+    expect(second.status).toBe('rejected')
+    expect(secondRan).toBe(false)
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.commit).toHaveBeenCalledTimes(1)
+  })
 })

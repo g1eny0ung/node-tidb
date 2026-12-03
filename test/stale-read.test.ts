@@ -198,4 +198,23 @@ describe('withStaleRead', () => {
     expect(conn.query).toHaveBeenCalledTimes(1)
     expect(conn.commit).toHaveBeenCalledTimes(1)
   })
+
+  it('rejects concurrent withStaleRead calls started synchronously on the same connection', async () => {
+    const conn = createMockConnection()
+    let secondRan = false
+
+    const [first, second] = await Promise.allSettled([
+      withStaleRead(conn, { staleness: '5s' }, async () => 'first-ok'),
+      withStaleRead(conn, { staleness: '5s' }, async () => {
+        secondRan = true
+        return 'second-ok'
+      }),
+    ])
+
+    expect(first.status).toBe('fulfilled')
+    expect(second.status).toBe('rejected')
+    expect(secondRan).toBe(false)
+    expect(conn.query).toHaveBeenCalledTimes(1)
+    expect(conn.commit).toHaveBeenCalledTimes(1)
+  })
 })
