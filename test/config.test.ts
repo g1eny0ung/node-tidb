@@ -1,16 +1,35 @@
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import mysql from 'mysql2'
 import { describe, expect, it } from 'vitest'
 import tidb, {
+  Charsets,
+  CharsetToEncoding,
   DEFAULT_TIDB_CLOUD_SSL,
   DEFAULT_TIDB_PORT,
+  TypedParameter,
+  Types,
   createConnection,
   createPool,
+  createPoolCluster,
   isTiDBCloudHost,
   normalizeConfig,
 } from '../src/index.js'
 import tidbCallback, {
+  Charsets as CallbackCharsets,
+  Types as CallbackTypes,
+  connect as callbackConnect,
   createConnection as createCallbackConnection,
+  createConnectionPromise,
   createPool as createCallbackPool,
+  createPoolCluster as createCallbackPoolCluster,
+  createPoolClusterPromise,
+  createPoolPromise,
+  createServer,
 } from '../src/callback.js'
+
+const require = createRequire(import.meta.url)
 
 describe('isTiDBCloudHost', () => {
   it('matches TiDB Cloud hosts case-insensitively', () => {
@@ -63,6 +82,26 @@ describe('normalizeConfig', () => {
     expect(input).toEqual({ host: '127.0.0.1', user: 'root', tidbCloud: true })
     expect('tidbCloud' in normalized).toBe(false)
     expect(normalized.ssl).toEqual(DEFAULT_TIDB_CLOUD_SSL)
+  })
+
+  it('clones ssl objects so frozen DEFAULT_TIDB_CLOUD_SSL works with mysql2 ConnectionConfig', () => {
+    const normalized = normalizeConfig({
+      host: '127.0.0.1',
+      user: 'root',
+      ssl: DEFAULT_TIDB_CLOUD_SSL,
+    })
+
+    expect(normalized.ssl).toEqual(DEFAULT_TIDB_CLOUD_SSL)
+    expect(normalized.ssl).not.toBe(DEFAULT_TIDB_CLOUD_SSL)
+    expect(Object.isFrozen(normalized.ssl)).toBe(false)
+
+    // mysql2 mutates ssl.rejectUnauthorized in ConnectionConfig constructor
+    const ConnectionConfigCtor = (
+      mysql as unknown as {
+        ConnectionConfig: new (cfg: unknown) => { ssl?: unknown }
+      }
+    ).ConnectionConfig
+    expect(() => new ConnectionConfigCtor(normalized)).not.toThrow()
   })
 
   it('auto-enables TLS 1.2 with hostname verification for TiDB Cloud hosts unless overridden', () => {
@@ -124,16 +163,173 @@ describe('normalizeConfig', () => {
   })
 })
 
+describe('PoolCluster and callback factory normalization', () => {
+  it('normalizes port 4000 and TiDB Cloud TLS in promise createPoolCluster().add()', async () => {
+    const cluster = createPoolCluster()
+    cluster.add('LOCAL', { host: '127.0.0.1', user: 'root' })
+    cluster.add('CLOUD', {
+      host: 'gateway01.us-west-2.prod.aws.tidbcloud.com',
+      user: 'root',
+    })
+    cluster.add(
+      'URI',
+      'tidb://user:pass@gateway01.us-west-2.prod.aws.tidbcloud.com/test',
+    )
+    cluster.add({ host: '127.0.0.1', user: 'root' })
+
+    const coreNodes = (
+      cluster as unknown as {
+        poolCluster: {
+          _nodes: Record<
+            string,
+            {
+              pool: {
+                config: {
+                  connectionConfig: { port: number; ssl?: unknown }
+                }
+              }
+            }
+          >
+        }
+      }
+    ).poolCluster._nodes
+
+    expect(coreNodes.LOCAL!.pool.config.connectionConfig.port).toBe(4000)
+    expect(coreNodes.CLOUD!.pool.config.connectionConfig.port).toBe(4000)
+    expect(coreNodes.CLOUD!.pool.config.connectionConfig.ssl).toMatchObject(
+      DEFAULT_TIDB_CLOUD_SSL,
+    )
+    expect(coreNodes.URI!.pool.config.connectionConfig.port).toBe(4000)
+    expect(coreNodes.URI!.pool.config.connectionConfig.ssl).toMatchObject(
+      DEFAULT_TIDB_CLOUD_SSL,
+    )
+    expect(coreNodes['CLUSTER::1']!.pool.config.connectionConfig.port).toBe(
+      4000,
+    )
+
+    await cluster.end()
+  })
+
+  it('normalizes port 4000 and TiDB Cloud TLS in callback createPoolCluster and *Promise factories', async () => {
+    const cbCluster = createCallbackPoolCluster()
+    cbCluster.add('CLOUD', {
+      host: 'gateway01.us-west-2.prod.aws.tidbcloud.com',
+      user: 'root',
+    })
+    const cbNodes = (
+      cbCluster as unknown as {
+        _nodes: Record<
+          string,
+          {
+            pool: {
+              config: { connectionConfig: { port: number; ssl?: unknown } }
+            }
+          }
+        >
+      }
+    )._nodes
+    expect(cbNodes.CLOUD!.pool.config.connectionConfig.port).toBe(4000)
+    expect(cbNodes.CLOUD!.pool.config.connectionConfig.ssl).toMatchObject(
+      DEFAULT_TIDB_CLOUD_SSL,
+    )
+    await new Promise<void>((res, rej) =>
+      cbCluster.end((err) => (err ? rej(err) : res())),
+    )
+
+    const pPool = createPoolPromise({
+      host: 'gateway01.us-west-2.prod.aws.tidbcloud.com',
+      user: 'root',
+    })
+    const pPoolCfg = (
+      pPool as unknown as {
+        pool: { config: { connectionConfig: { port: number; ssl?: unknown } } }
+      }
+    ).pool.config.connectionConfig
+    expect(pPoolCfg.port).toBe(4000)
+    expect(pPoolCfg.ssl).toMatchObject(DEFAULT_TIDB_CLOUD_SSL)
+    await pPool.end()
+
+    const pCluster = createPoolClusterPromise()
+    pCluster.add('LOCAL', { host: '127.0.0.1', user: 'root' })
+    const pClusterNodes = (
+      pCluster as unknown as {
+        poolCluster: {
+          _nodes: Record<
+            string,
+            { pool: { config: { connectionConfig: { port: number } } } }
+          >
+        }
+      }
+    ).poolCluster._nodes
+    expect(pClusterNodes.LOCAL!.pool.config.connectionConfig.port).toBe(4000)
+    await pCluster.end()
+  })
+})
+
 describe('module exports', () => {
   it('exposes both named and default exports for promise and callback entry points', () => {
     expect(typeof createConnection).toBe('function')
     expect(typeof createPool).toBe('function')
+    expect(typeof createPoolCluster).toBe('function')
     expect(tidb.createConnection).toBe(createConnection)
     expect(tidb.createPool).toBe(createPool)
+    expect(tidb.createPoolCluster).toBe(createPoolCluster)
+    expect(typeof Types).toBe('object')
+    expect(typeof Charsets).toBe('object')
+    expect(Array.isArray(CharsetToEncoding)).toBe(true)
+    expect(typeof TypedParameter).toBe('object')
+    expect('createServer' in tidb).toBe(false)
 
     expect(typeof createCallbackConnection).toBe('function')
+    expect(callbackConnect).toBe(createCallbackConnection)
+    expect(tidbCallback.connect).toBe(createCallbackConnection)
     expect(typeof createCallbackPool).toBe('function')
+    expect(typeof createCallbackPoolCluster).toBe('function')
+    expect(typeof createConnectionPromise).toBe('function')
+    expect(typeof createPoolPromise).toBe('function')
+    expect(typeof createPoolClusterPromise).toBe('function')
+    expect(typeof createServer).toBe('function')
+    expect(typeof CallbackTypes).toBe('object')
+    expect(typeof CallbackCharsets).toBe('object')
     expect(tidbCallback.createConnection).toBe(createCallbackConnection)
     expect(tidbCallback.createPool).toBe(createCallbackPool)
+    expect(tidbCallback.createPoolCluster).toBe(createCallbackPoolCluster)
+    expect(tidbCallback.createConnectionPromise).toBe(createConnectionPromise)
+    expect(tidbCallback.createPoolPromise).toBe(createPoolPromise)
+    expect(tidbCallback.createPoolClusterPromise).toBe(createPoolClusterPromise)
+  })
+
+  it('aligns built dist ESM and CJS exports when dist artifacts exist', async () => {
+    const distIndexMjs = resolve(process.cwd(), 'dist/index.mjs')
+    const distCallbackMjs = resolve(process.cwd(), 'dist/callback.mjs')
+    const distIndexCjs = resolve(process.cwd(), 'dist/index.cjs')
+    const distCallbackCjs = resolve(process.cwd(), 'dist/callback.cjs')
+
+    if (!existsSync(distIndexMjs)) {
+      return
+    }
+
+    const esmMain = await import(distIndexMjs)
+    const esmCallback = await import(distCallbackMjs)
+    const cjsMain = require(distIndexCjs)
+    const cjsCallback = require(distCallbackCjs)
+
+    expect(typeof esmMain.Types).toBe('object')
+    expect(typeof esmMain.Charsets).toBe('object')
+    expect(typeof esmMain.TypedParameter).toBe('object')
+    expect('createServer' in esmMain).toBe(false)
+
+    expect(typeof cjsMain.Types).toBe('object')
+    expect('createServer' in cjsMain).toBe(false)
+
+    expect(typeof esmCallback.Types).toBe('object')
+    expect(typeof esmCallback.Charsets).toBe('object')
+    expect(typeof esmCallback.createServer).toBe('function')
+    expect(typeof esmCallback.connect).toBe('function')
+    expect(typeof esmCallback.createConnectionPromise).toBe('function')
+
+    expect(typeof cjsCallback.Types).toBe('object')
+    expect(typeof cjsCallback.createServer).toBe('function')
+    expect(typeof cjsCallback.connect).toBe('function')
   })
 })
